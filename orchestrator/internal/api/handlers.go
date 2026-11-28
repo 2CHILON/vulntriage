@@ -551,6 +551,12 @@ func (h *Handler) HandleScansRouter(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Check for /issues (POST /api/v1/scans/{id}/issues)
+	if len(parts) >= 2 && parts[1] == "issues" && r.Method == http.MethodPost {
+		h.HandleIssuesScan(w, r)
+		return
+	}
+
 	// TODO: Check for findings analysis: /findings/{id}/analysis (needs analysis store)
 	// if len(parts) >= 4 && parts[1] == "findings" && parts[3] == "analysis" {
 	// 	h.HandleGetAnalysis(w, r)
