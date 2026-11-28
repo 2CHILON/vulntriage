@@ -3,7 +3,9 @@ package dedupe
 import (
 	"context"
 
+	"github.com/2CHILON/vulntriage/orchestrator/internal/analysis"
 	"github.com/2CHILON/vulntriage/orchestrator/internal/model"
+	"github.com/2CHILON/vulntriage/orchestrator/internal/scoring"
 )
 
 // FindingStore defines the minimal Store interface that handlers and DedupeScan need.
@@ -22,6 +24,18 @@ type FindingStore interface {
 	GetFinding(ctx context.Context, findingID string) (*model.Finding, error)
 	// ReplaceDedupeResults atomically updates all dedupe metadata and groups for a scan.
 	ReplaceDedupeResults(ctx context.Context, scanID string, findings []model.Finding) error
+	// ListCanonicalFindings retrieves canonical findings for a scan.
+	ListCanonicalFindings(ctx context.Context, scanID string) ([]model.Finding, error)
+	// ListScoresByScan retrieves scores for a scan.
+	ListScoresByScan(ctx context.Context, scanID string) ([]scoring.ScoredFinding, error)
+	// GetAnalysis retrieves analysis for a finding.
+	GetAnalysis(ctx context.Context, findingID string) (*analysis.Analysis, error)
+	// ListFindingsByGroupID retrieves findings in a dedupe group.
+	ListFindingsByGroupID(ctx context.Context, dedupeGroupID string) ([]model.Finding, error)
+	// UpsertIssueLink stores or updates a GitHub issue link.
+	UpsertIssueLink(ctx context.Context, repo, fingerprint string, issueNumber int, issueURL, state, bodyHash string, lastScore int, lastPriority string) error
+	// GetIssueLink retrieves a stored issue link.
+	GetIssueLink(ctx context.Context, repo, fingerprint string) (interface{}, error)
 }
 
 // DedupeStats holds statistics from a DedupeScan operation.
