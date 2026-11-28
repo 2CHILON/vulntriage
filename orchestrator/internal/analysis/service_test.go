@@ -17,10 +17,10 @@ import (
 
 // FakeAnalysisStore for testing
 type FakeAnalysisStore struct {
-	mu          sync.Mutex
-	findings    map[string][]model.Finding
-	analyses    map[string]*Analysis
-	scanExists  map[string]bool
+	mu         sync.Mutex
+	findings   map[string][]model.Finding
+	analyses   map[string]*Analysis
+	scanExists map[string]bool
 }
 
 func NewFakeAnalysisStore() *FakeAnalysisStore {
@@ -123,11 +123,11 @@ func (f *FakeLLMClient) Analyze(ctx context.Context, req *llmclient.AnalyzeReque
 		Provider:      "mock",
 		PromptVersion: "v1",
 		Result: &llmclient.AnalysisResult{
-			Exploitable: true,
-			Confidence:  0.9,
-			Reasoning:   "MOCK PROVIDER – test analysis",
+			Exploitable:  true,
+			Confidence:   0.9,
+			Reasoning:    "MOCK PROVIDER – test analysis",
 			SuggestedFix: "Use prepared statements",
-			Priority:    "high",
+			Priority:     "high",
 		},
 	}, nil
 }
@@ -140,16 +140,16 @@ func TestAnalyzeNonCanonicalSkipped(t *testing.T) {
 	store := NewFakeAnalysisStore()
 	store.findings["scan-1"] = []model.Finding{
 		{
-			ID:        "finding-1",
-			ScanID:    "scan-1",
+			ID:          "finding-1",
+			ScanID:      "scan-1",
 			IsCanonical: false,
-			Severity: "high",
+			Severity:    "high",
 		},
 		{
-			ID:        "finding-2",
-			ScanID:    "scan-1",
+			ID:          "finding-2",
+			ScanID:      "scan-1",
 			IsCanonical: true,
-			Severity: "high",
+			Severity:    "high",
 		},
 	}
 
