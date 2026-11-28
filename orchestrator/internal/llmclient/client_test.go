@@ -21,11 +21,11 @@ func TestAnalyzeSuccess(t *testing.T) {
 			Provider:      "mock",
 			PromptVersion: "v1",
 			Result: &AnalysisResult{
-				Exploitable: true,
-				Confidence:  0.95,
-				Reasoning:   "SQL injection detected",
+				Exploitable:  true,
+				Confidence:   0.95,
+				Reasoning:    "SQL injection detected",
 				SuggestedFix: "Use prepared statements",
-				Priority:    "high",
+				Priority:     "high",
 			},
 		})
 	}))
@@ -67,11 +67,11 @@ func TestAnalyze500Retry(t *testing.T) {
 			Provider:      "mock",
 			PromptVersion: "v1",
 			Result: &AnalysisResult{
-				Exploitable: false,
-				Confidence:  0.5,
-				Reasoning:   "Not exploitable",
+				Exploitable:  false,
+				Confidence:   0.5,
+				Reasoning:    "Not exploitable",
 				SuggestedFix: "N/A",
-				Priority:    "low",
+				Priority:     "low",
 			},
 		})
 	}))
@@ -186,11 +186,11 @@ func TestAnalyzeConfidenceOutOfBounds(t *testing.T) {
 			Provider:      "mock",
 			PromptVersion: "v1",
 			Result: &AnalysisResult{
-				Exploitable: true,
-				Confidence:  1.5,
-				Reasoning:   "test",
+				Exploitable:  true,
+				Confidence:   1.5,
+				Reasoning:    "test",
 				SuggestedFix: "test",
-				Priority:    "high",
+				Priority:     "high",
 			},
 		})
 	}))
@@ -223,11 +223,11 @@ func TestAnalyzeInvalidPriority(t *testing.T) {
 			Provider:      "mock",
 			PromptVersion: "v1",
 			Result: &AnalysisResult{
-				Exploitable: true,
-				Confidence:  0.95,
-				Reasoning:   "test",
+				Exploitable:  true,
+				Confidence:   0.95,
+				Reasoning:    "test",
 				SuggestedFix: "test",
-				Priority:    "unknown",
+				Priority:     "unknown",
 			},
 		})
 	}))
@@ -260,11 +260,11 @@ func TestAnalyzeEmptyReasoning(t *testing.T) {
 			Provider:      "mock",
 			PromptVersion: "v1",
 			Result: &AnalysisResult{
-				Exploitable: true,
-				Confidence:  0.95,
-				Reasoning:   "   ",
+				Exploitable:  true,
+				Confidence:   0.95,
+				Reasoning:    "   ",
 				SuggestedFix: "test",
-				Priority:    "high",
+				Priority:     "high",
 			},
 		})
 	}))
@@ -297,11 +297,11 @@ func TestAnalyzeFindingIDMismatch(t *testing.T) {
 			Provider:      "mock",
 			PromptVersion: "v1",
 			Result: &AnalysisResult{
-				Exploitable: true,
-				Confidence:  0.95,
-				Reasoning:   "test",
+				Exploitable:  true,
+				Confidence:   0.95,
+				Reasoning:    "test",
 				SuggestedFix: "test",
-				Priority:    "high",
+				Priority:     "high",
 			},
 		})
 	}))
@@ -403,11 +403,11 @@ func TestAnalyzeRequestJSON(t *testing.T) {
 			Provider:      "mock",
 			PromptVersion: "v1",
 			Result: &AnalysisResult{
-				Exploitable: false,
-				Confidence:  0.5,
-				Reasoning:   "test",
+				Exploitable:  false,
+				Confidence:   0.5,
+				Reasoning:    "test",
 				SuggestedFix: "test",
-				Priority:    "low",
+				Priority:     "low",
 			},
 		})
 	}))
