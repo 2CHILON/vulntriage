@@ -194,3 +194,45 @@ func (fs *FakeStore) ReplaceScores(ctx context.Context, scanID string, scores []
 	fs.scores[scanID] = scores
 	return nil
 }
+
+// ListFindingsByGroupID retrieves all findings in a dedupe group.
+func (fs *FakeStore) ListFindingsByGroupID(ctx context.Context, dedupeGroupID string) ([]model.Finding, error) {
+	fs.mu.Lock()
+	defer fs.mu.Unlock()
+
+	var result []model.Finding
+	for _, findings := range fs.findings {
+		for _, f := range findings {
+			if f.DedupeGroupID == dedupeGroupID {
+				result = append(result, f)
+			}
+		}
+	}
+	return result, nil
+}
+
+// UpsertIssueLink stores or updates a GitHub issue link (in-memory mock).
+func (fs *FakeStore) UpsertIssueLink(ctx context.Context, repo, fingerprint string, issueNumber int, issueURL, state, bodyHash string, lastScore int, lastPriority string) error {
+	// In-memory mock doesn't persist; just return nil
+	return nil
+}
+
+// GetIssueLink retrieves a stored GitHub issue link (in-memory mock returns nil).
+func (fs *FakeStore) GetIssueLink(ctx context.Context, repo, fingerprint string) (interface{}, error) {
+	// In-memory mock doesn't persist; return nil
+	return nil, nil
+}
+
+// IssueLink represents a stored GitHub issue link.
+type IssueLink struct {
+	Repo         string
+	Fingerprint  string
+	IssueNumber  int
+	IssueURL     string
+	State        string
+	BodyHash     string
+	LastScore    int
+	LastPriority string
+	CreatedAt    interface{}
+	UpdatedAt    interface{}
+}

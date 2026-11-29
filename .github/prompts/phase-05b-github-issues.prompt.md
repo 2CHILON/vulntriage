@@ -1,0 +1,75 @@
+---
+agent: agent
+description: Phase 5b – safe GitHub issue creation from scored findings (dry-run by default)
+---
+Implement Phase 5b of VulnTriage ONLY, following .github/copilot-instructions.md and the repo layout in it.
+
+TOKEN BUDGET (strict):
+- Never open files under testdata/sarif/ in full. Never re-read a file you just wrote.
+- For test runs show only "--- FAIL" lines, per-package ok/FAIL lines and failure details. Show the full output only if something fails.
+- Keep each one-line file summary to one line.
+
+BEFORE ANYTHING ELSE:
+- Run `git branch --show-current`. If it is not `phase-5b-github-issues`, STOP and tell me.
+- Run `go version`. Report it.
+- Read: docs/phases/phase-05a-scoring.md, orchestrator/internal/scoring/ (service.go, types.go), orchestrator/internal/analysis/service.go, orchestrator/internal/contextbuilder/redact.go, orchestrator/internal/dedupe/normalize.go, orchestrator/internal/api/handlers.go and fake_store.go, orchestrator/internal/store/store.go, orchestrator/cmd/orchestrator/main.go, deploy/docker-compose.yml, .env.example. Summarize in at most 8 lines. In particular report: (a) how dedupe groups are stored and whether the members of a canonical finding's group can be listed with the existing columns (dedupe_group_id, is_canonical); (b) how finding_scores stores the breakdown and what ListScoresByScan returns; (c) how the 4b analyze handler extends the HTTP write deadline (reuse that exact helper); (d) how analyses record the provider.
+- If group members cannot be listed without a schema change beyond migration 005, STOP and tell me.
+- If the existing code contradicts this prompt, tell me instead of guessing.
+
+GOAL: turn the highest-scored canonical findings of a scan into GitHub issues, safely and idempotently. One issue per canonical finding (its dedupe group members are listed inside it). Standard library only: net/http, no GitHub SDK, no new Go dependency. Do NOT modify llm-service/.
+
+HARD SAFETY RULES (non-negotiable):
+1. YOU must never call the real GitHub API. Tests use httptest servers only. Ignore any GITHUB_TOKEN in your own environment and never print environment variable values.
+2. The default mode is DRY RUN: zero network calls, nothing written anywhere outside the local database.
+3. Real writes need BOTH the env GITHUB_ENABLE_WRITES=true AND the request parameter dry_run=false. If real writes are requested while the env flag is off, return 403 with a clear message. Do not silently downgrade to a dry run.
+4. Before the first write of a run, GET the repository. If it is public and GITHUB_ALLOW_PUBLIC is not "true", refuse the WHOLE run with 409 (vulnerability details must not be posted publicly by accident).
+5. The token appears only in the Authorization header. Never in logs, errors, responses, tests' output or docs.
+6. Issue bodies never contain code snippets, file contents, source context or environment values.
+
+FINGERPRINT (stable across scans; this is how reruns avoid duplicates):
+- key: if CVE is set then "cve:" + upper-cased CVE; else if CWE is set then "cwe:" + upper-cased CWE; else "desc:" + first 16 hex chars of sha256(lower-cased description with whitespace collapsed).
+- file: dedupe.NormalizePath(canonical finding's File).
+- ordinal: among the scan's canonical findings with the same key and file, ordered by line ascending then finding ID ascending, the 0-based index.
+- fingerprint = first 16 hex chars of sha256(key + "|" + file + "|" + ordinal). It must NOT contain the scan ID, the source or the line number.
+
+SCOPE (files only under orchestrator/, deploy/, docs/ and the root files named below):
+1. orchestrator/migrations/005_github_issues.sql – table github_issues: repo TEXT NOT NULL, fingerprint TEXT NOT NULL, issue_number INTEGER NOT NULL, issue_url TEXT NOT NULL, state TEXT NOT NULL, body_hash TEXT NOT NULL, last_score INTEGER, last_priority TEXT, created_at and updated_at TIMESTAMPTZ NOT NULL DEFAULT now(), PRIMARY KEY (repo, fingerprint). This is the ONLY schema change allowed.
+2. orchestrator/internal/github/ (client.go, types.go, validate.go) – minimal REST client:
+   - GetRepo (returns private true/false), ListIssues(label, page, state=all, per_page=100; skip items that have a "pull_request" key), CreateIssue, UpdateIssue (title, body, state).
+   - Headers: Authorization Bearer, Accept application/vnd.github+json, X-GitHub-Api-Version 2022-11-28, a User-Agent. Per-request timeout GITHUB_TIMEOUT_SECONDS (default 15). Response bodies capped at 1 MiB. Do NOT follow redirects.
+   - Validation: GITHUB_REPO must match ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$. GITHUB_API_URL (default https://api.github.com) must be https, except http is allowed for loopback hosts (needed by httptest).
+   - Errors are safe: typed errors (ErrUnauthorized, ErrRateLimited, ErrNotFound, ErrValidation, ErrServer). Never include the token, full URLs or response bodies. HTTP 401, 403 and 429, or X-RateLimit-Remaining of 0, map to ErrUnauthorized or ErrRateLimited.
+3. orchestrator/internal/issues/ (fingerprint.go, render.go, service.go) – depends only on small interfaces defined in this package (store, github client, clock-free):
+   - fingerprint.go implements the rule above.
+   - render.go builds the title and body. Title: "[VulnTriage][<PRIORITY> <score>] <identifier> in <file>". The identifier is the CVE or CWE only if it matches ^CVE-\d{4}-\d{4,}$ or ^CWE-\d+$, otherwise the word "finding". The file keeps only [A-Za-z0-9._/-] (drop everything else), shortened from the left to 60 chars. Total title at most 120 chars. Body, in this exact order: first line the hidden marker <!-- vulntriage:fp=<fingerprint> -->; an advisory line "AI-assisted triage. Advisory only: verify before acting."; if the analysis provider is "mock", an extra prominent line "WARNING: generated by the MOCK provider, not a real analysis"; "## Summary" table (priority and score, scanners, scanner severity, identifier, location plus up to 5 other group locations, all sanitized like the title file); "## Why this score" table of the four components (name, value, weight, contribution, note) taken from the stored breakdown; "## AI assessment" (exploitable yes/no with confidence, then the reasoning) or "AI assessment unavailable."; "## Suggested fix"; "## Scanner description"; a footer with the fingerprint. The three UNTRUSTED texts (reasoning, suggested fix, scanner description) go inside fenced code blocks whose fence is longer than any backtick run inside the text, are passed through contextbuilder.Redact first, and are each cut to 4000 chars. The whole body is at most 20000 chars. The output is DETERMINISTIC: no timestamps, no scan ID, no randomness.
+   - service.go: IssueScan(ctx, scanID, opts) where opts has DryRun, MinScore (GITHUB_MIN_SCORE, default 60), MaxIssues (GITHUB_MAX_ISSUES_PER_RUN, default 10, counts create + update + reopen), ReopenClosed (GITHUB_REOPEN_CLOSED, default false), Preview, Labels. Flow: load the scan's ranked scores (none at all gives a typed error the handler maps to 409 "run /score first"); skip below MinScore (action skipped_low_score); compute fingerprints; in REAL mode first reconcile: list existing issues labelled "vulntriage" (state=all, at most 5 pages), parse the marker with the strict regex <!-- vulntriage:fp=([0-9a-f]{16}) --> to refresh state and adopt unknown ones into the database (adopted links get an empty body_hash so one update happens); in DRY RUN make NO network call and decide from the database only. Per finding: no link means create; open and body_hash differs means update; open and same means unchanged; closed means skipped_closed unless ReopenClosed (then reopen plus update). Labels on create: GITHUB_LABELS (default "vulntriage,security") plus "priority:<level>"; "vulntriage" is always included. Writes are strictly sequential with GITHUB_CREATE_DELAY_MS (default 1000) between write calls, honouring context cancellation. Save the link after EACH successful write. One failing finding does not stop the run, but ErrUnauthorized or ErrRateLimited stops it and marks the rest not_attempted with a stopped_reason. Beyond MaxIssues the rest are deferred. Result per finding: finding_id, fingerprint, action (create, update, reopen, unchanged, skipped_closed, skipped_low_score, deferred, failed, not_attempted), issue_number, issue_url, a safe error, and, only when Preview is true, title and body. Summary: counts per action, mode ("dry_run" or "live"), repo, stopped_reason.
+4. Store: extend the Store interface, the Postgres implementation and the in-memory fake with UpsertIssueLink, GetIssueLink(repo, fingerprint), and listing a canonical finding's group members (using the existing columns). Reuse existing methods for scores, analyses and canonical findings.
+5. API handler in the same router style: POST /api/v1/scans/{id}/issues with query parameters dry_run (default true) and preview (default false). 404 unknown scan; 409 no scores; 403 real writes requested while GITHUB_ENABLE_WRITES is off; 409 public repo refused; 503 when GITHUB_REPO or GITHUB_TOKEN is missing in real mode. Extend the HTTP write deadline for THIS handler only, using the same helper the analyze handler uses, to roughly MaxIssues*(delay+timeout) + 5*timeout + 15 seconds.
+6. orchestrator/cmd/orchestrator/main.go – wiring only. Env: GITHUB_REPO, GITHUB_TOKEN, GITHUB_API_URL, GITHUB_ENABLE_WRITES (default false), GITHUB_ALLOW_PUBLIC (default false), GITHUB_MIN_SCORE, GITHUB_MAX_ISSUES_PER_RUN, GITHUB_REOPEN_CLOSED, GITHUB_LABELS, GITHUB_CREATE_DELAY_MS, GITHUB_TIMEOUT_SECONDS. Invalid numbers fall back to the defaults with one safe log line. Never log the token.
+7. deploy/docker-compose.yml – pass the variables to the orchestrator service with safe defaults (GITHUB_TOKEN as ${GITHUB_TOKEN:-}, writes false). Do not change other services. .env.example: add the variables with comments, EMPTY placeholders only, writes false.
+8. Tests (standard library, table-driven, httptest, fakes, no real database, no real network):
+   - render: title sanitization with hostile input (newlines, @mentions, backticks, <script>, very long file names); the fence is always longer than any backtick run in the content; the body is capped; a runtime-built secret placed in the reasoning never appears in the output; the mock warning appears only for provider "mock"; the marker appears exactly once; no snippet or context fields; same input gives byte-identical output; no timestamps.
+   - github client (httptest): create 201; list with pagination that skips pull requests; marker parsing; update; 401 and 403 and 429 give the safe typed errors; the token never appears in any error string or captured log; redirects are not followed; an oversized body is capped; invalid GITHUB_REPO is rejected; a non-loopback http API URL is rejected.
+   - service (fake client and fake store): dry run makes ZERO client calls; a second run with the database link is all "unchanged" with zero create calls; the database is empty but GitHub already has the marker, so it is adopted and NOT duplicated; a closed issue is skipped by default and reopened when ReopenClosed is on; a changed score gives an update; MinScore filter; MaxIssues defers the rest; one failing create does not stop the others; ErrRateLimited and ErrUnauthorized stop the run and mark the rest not_attempted; a public repo is refused unless allowed; the fingerprint is stable for the same finding under two different scan IDs and differs for a different CVE or file; the ordinal is assigned by line order for two findings with the same key and file; delay is honoured (use 0 in tests).
+   - handlers: 404; 409 no scores; 403 real requested while writes are off; the default is a dry run with mode "dry_run"; preview returns title and body only when preview=true.
+   - Build every secret-looking string at runtime from pieces. No secret-shaped literal in any committed file.
+9. docs/phases/phase-05b-github-issues.md – what was built, the safety model (the six rules), the fingerprint rule, the env table, how to create a sandbox repo and a fine-grained token with Issues read and write on one repo only, and an honest LIMITATIONS section: issues are never closed automatically when findings disappear; fingerprints can drift if the representative finding changes or lines reorder; issues in a public repo disclose vulnerabilities; AI text is advisory, and a mock provider produces placeholder text.
+
+OUT OF SCOPE: closing issues automatically, comments, assignees, milestones, GitHub App authentication, CI workflows (Phase 6), dashboard, any change to llm-service/, any new Go dependency, anything under .github/.
+
+RULES:
+- First give me a short plan listing files in order and WAIT for my "go".
+- Create ONE file at a time with a one-line summary after each.
+- From orchestrator/ run `gofmt -l .` (must print nothing), `go vet ./...` and `go test ./... -count=1` (output limited as in TOKEN BUDGET).
+- NEVER create binaries: no plain `go build`. If needed: `go build -o /dev/null ./cmd/orchestrator` (PowerShell: `-o NUL`).
+- Do NOT run `docker compose down -v` or touch my database volume. Migration 005 will NOT apply to an existing volume; give me the exact reset commands at the end.
+- Do NOT run state-changing git commands (add, commit, push, branch, merge, reset).
+- Do NOT weaken a test to make it pass. If something fails, report the real reason.
+
+WHEN DONE, give me exactly this and then STOP:
+A. Live verification commands (Git Bash), in two parts. Part 1, local only: reset the volume, start services, upload trivy-with-duplicates.sarif and semgrep-with-duplicates.sarif into one scan_id, dedupe, analyze, score, then POST issues with the default dry run and preview=true; state what I should see. Part 2, sandbox repo (I will have set GITHUB_REPO, GITHUB_TOKEN in .env): set GITHUB_ENABLE_WRITES=true and restart only the orchestrator; run dry_run=false; verify the issues in the sandbox; run again and show "unchanged"; show 403 when writes are disabled; close one issue in the GitHub UI, rerun and show skipped_closed; reset the database volume, rerun and show the existing issues are adopted without duplicates. State the expected output of each step.
+B. A SELF-AUDIT table, one row per scope item 1 to 9, with PASS, FAIL or NOT DONE and EVIDENCE (a file path, or a test name copied from the test output). Count rows correctly. No PASS without evidence.
+C. `git status --short` output, confirming nothing under .github/ or llm-service/ changed, no binary, no go.mod or go.sum change, no .env.
+D. ONE COMMIT MESSAGE PER FILE: every created or modified file with its own conventional-commit message in a sensible order (dependencies first), then a copy-pasteable bash block with one line per file: git add <path> && git commit -m "<message>".
+E. The branch name (phase-5b-github-issues), a PR title and a PR description.
+Then say "Phase 5b complete – awaiting review".

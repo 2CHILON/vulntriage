@@ -211,20 +211,20 @@ func TestSnippetPEMBeginOutsideWindow(t *testing.T) {
 
 	bodyA, bodyB, bodyC := "FAKEBODY-AAA-1111", "FAKEBODY-BBB-2222", "FAKEBODY-CCC-3333"
 	lines := []string{
-		"package app",             // 1
-		"// filler 2",             // 2
-		"// filler 3",             // 3
-		"// filler 4",             // 4
-		"// filler 5",             // 5
-		pemBegin,                  // 6  (outside the window in case 1)
-		bodyA,                     // 7
-		bodyB,                     // 8  (flagged line in case 1)
-		bodyC,                     // 9
-		pemEnd,                    // 10 (outside the window in case 1)
-		"// filler 11",            // 11
-		"// filler 12",            // 12
+		"package app",                // 1
+		"// filler 2",                // 2
+		"// filler 3",                // 3
+		"// filler 4",                // 4
+		"// filler 5",                // 5
+		pemBegin,                     // 6  (outside the window in case 1)
+		bodyA,                        // 7
+		bodyB,                        // 8  (flagged line in case 1)
+		bodyC,                        // 9
+		pemEnd,                       // 10 (outside the window in case 1)
+		"// filler 11",               // 11
+		"// filler 12",               // 12
 		"var x = TARGET_LINE_MARKER", // 13 (flagged line in case 2)
-		"// filler 14",            // 14
+		"// filler 14",               // 14
 	}
 	content := strings.Join(lines, "\n") + "\n"
 	if err := os.WriteFile(filepath.Join(root, "app", "keys.go"), []byte(content), 0o644); err != nil {

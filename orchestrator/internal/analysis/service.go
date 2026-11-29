@@ -48,14 +48,14 @@ type Analysis struct {
 
 // Summary holds statistics from an AnalyzeScan operation.
 type Summary struct {
-	ScanID            string
-	Considered        int
-	AnalyzedOK        int
-	AnalysisFailed    int
-	SkippedExisting   int
+	ScanID             string
+	Considered         int
+	AnalyzedOK         int
+	AnalysisFailed     int
+	SkippedExisting    int
 	SkippedLowSeverity int
-	NotAttempted      int
-	Provider          string
+	NotAttempted       int
+	Provider           string
 }
 
 // Options for AnalyzeScan.
@@ -81,13 +81,13 @@ func SeverityRanking(severity string) int {
 
 // Service orchestrates the analysis of findings for a scan.
 type Service struct {
-	store               AnalysisStore
-	builder             ContextBuilder
-	client              LLMClient
-	concurrency         int
-	maxFindings         int
-	minSeverityRanking  int
-	overallTimeout      time.Duration
+	store              AnalysisStore
+	builder            ContextBuilder
+	client             LLMClient
+	concurrency        int
+	maxFindings        int
+	minSeverityRanking int
+	overallTimeout     time.Duration
 }
 
 // NewService creates a new analysis service.
@@ -137,12 +137,12 @@ func (s *Service) AnalyzeScan(ctx context.Context, scanID string, opts Options) 
 		if findingRanking < s.minSeverityRanking {
 			// Store as skipped
 			analysis := &Analysis{
-				FindingID:  f.ID,
-				ScanID:     scanID,
-				Status:     "skipped",
-				Error:      "below minimum severity",
-				UpdatedAt:  time.Now(),
-				Provider:   "none",
+				FindingID:     f.ID,
+				ScanID:        scanID,
+				Status:        "skipped",
+				Error:         "below minimum severity",
+				UpdatedAt:     time.Now(),
+				Provider:      "none",
 				PromptVersion: "v1",
 			}
 			if err := s.store.UpsertAnalysis(analyzeCtx, analysis); err != nil {

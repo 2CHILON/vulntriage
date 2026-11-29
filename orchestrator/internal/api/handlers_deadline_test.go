@@ -7,7 +7,9 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/2CHILON/vulntriage/orchestrator/internal/analysis"
 	"github.com/2CHILON/vulntriage/orchestrator/internal/model"
+	"github.com/2CHILON/vulntriage/orchestrator/internal/scoring"
 )
 
 // TestAnalyzeScanHandleWriteDeadlineExtension tests that HandleAnalyzeScan
@@ -64,3 +66,27 @@ func (ds *dummyStore) ReplaceDedupeResults(ctx context.Context, scanID string, f
 	return nil
 }
 
+// Extended interface methods for issue support
+func (ds *dummyStore) ListCanonicalFindings(ctx context.Context, scanID string) ([]model.Finding, error) {
+	return nil, nil
+}
+
+func (ds *dummyStore) ListFindingsByGroupID(ctx context.Context, dedupeGroupID string) ([]model.Finding, error) {
+	return nil, nil
+}
+
+func (ds *dummyStore) ListScoresByScan(ctx context.Context, scanID string) ([]scoring.ScoredFinding, error) {
+	return []scoring.ScoredFinding{}, nil
+}
+
+func (ds *dummyStore) GetAnalysis(ctx context.Context, findingID string) (*analysis.Analysis, error) {
+	return nil, nil
+}
+
+func (ds *dummyStore) UpsertIssueLink(ctx context.Context, repo, fingerprint string, issueNumber int, issueURL, state, bodyHash string, lastScore int, lastPriority string) error {
+	return nil
+}
+
+func (ds *dummyStore) GetIssueLink(ctx context.Context, repo, fingerprint string) (interface{}, error) {
+	return nil, nil
+}

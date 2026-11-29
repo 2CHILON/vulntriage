@@ -30,6 +30,7 @@ code context, scores them, and opens GitHub issues.
    If a build check is truly needed: `go build -o /dev/null ./cmd/orchestrator`
    (in PowerShell use `-o NUL`). Never run a plain `go build` or `go install` here.
 10. Never open whole fixture files in testdata/ (they are large). Inspect them with a command that prints a few lines only.
+11. Never call the real GitHub API and never use GITHUB_TOKEN from the environment. Tests use httptest servers only. Never print environment variable values.
 ## Security rules
 - Never hardcode secrets. Read from environment variables. Keep `.env.example` updated.
 - Never log API keys, tokens or code context in full.

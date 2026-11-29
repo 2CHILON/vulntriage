@@ -5,7 +5,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/2CHILON/vulntriage/orchestrator/internal/analysis"
 	"github.com/2CHILON/vulntriage/orchestrator/internal/model"
+	"github.com/2CHILON/vulntriage/orchestrator/internal/scoring"
 )
 
 func makeTestFinding(id, source, file string, line int, cve, cwe, desc string) *model.Finding {
@@ -396,6 +398,31 @@ func (f *FakeScannerForTesting) GetFinding(ctx context.Context, findingID string
 
 func (f *FakeScannerForTesting) LoadFindings(scanID string, findings []model.Finding) {
 	f.findings[scanID] = findings
+}
+
+// Extended interface methods for issue support
+func (f *FakeScannerForTesting) ListCanonicalFindings(ctx context.Context, scanID string) ([]model.Finding, error) {
+	return f.ListAllFindingsByScan(ctx, scanID)
+}
+
+func (f *FakeScannerForTesting) ListFindingsByGroupID(ctx context.Context, dedupeGroupID string) ([]model.Finding, error) {
+	return []model.Finding{}, nil
+}
+
+func (f *FakeScannerForTesting) ListScoresByScan(ctx context.Context, scanID string) ([]scoring.ScoredFinding, error) {
+	return []scoring.ScoredFinding{}, nil
+}
+
+func (f *FakeScannerForTesting) GetAnalysis(ctx context.Context, findingID string) (*analysis.Analysis, error) {
+	return nil, nil
+}
+
+func (f *FakeScannerForTesting) UpsertIssueLink(ctx context.Context, repo, fingerprint string, issueNumber int, issueURL, state, bodyHash string, lastScore int, lastPriority string) error {
+	return nil
+}
+
+func (f *FakeScannerForTesting) GetIssueLink(ctx context.Context, repo, fingerprint string) (interface{}, error) {
+	return nil, nil
 }
 
 // TestDedupeScan_Idempotence verifies that calling DedupeScan twice on the same scan

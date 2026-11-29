@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -495,6 +496,84 @@ func (s *Store) ListScoresByScan(ctx context.Context, scanID string) ([]scoring.
 	}
 
 	return results, rows.Err()
+}
+
+// ListFindingsByGroupID returns all findings in a dedupe group.
+func (s *Store) ListFindingsByGroupID(ctx context.Context, dedupeGroupID string) ([]model.Finding, error) {
+	query := `
+		SELECT id, scan_id, source, severity, file, line, cwe, cve, description, dedupe_group_id, is_canonical, dedup_reason, created_at
+		FROM findings
+		WHERE dedupe_group_id = $1
+		ORDER BY line ASC, id ASC
+	`
+	rows, err := s.pool.Query(ctx, query, dedupeGroupID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var findings []model.Finding
+	for rows.Next() {
+		var f model.Finding
+		if err := rows.Scan(&f.ID, &f.ScanID, &f.Source, &f.Severity, &f.File, &f.Line, &f.CWE, &f.CVE, &f.Description, &f.DedupeGroupID, &f.IsCanonical, &f.DedupeReason, &f.CreatedAt); err != nil {
+			return nil, fmt.Errorf("failed to scan row: %w", err)
+		}
+		findings = append(findings, f)
+	}
+
+	return findings, rows.Err()
+}
+
+// UpsertIssueLink stores or updates a GitHub issue link.
+func (s *Store) UpsertIssueLink(ctx context.Context, repo, fingerprint string, issueNumber int, issueURL, state, bodyHash string, lastScore int, lastPriority string) error {
+	query := `
+		INSERT INTO github_issues (repo, fingerprint, issue_number, issue_url, state, body_hash, last_score, last_priority, created_at, updated_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now(), now())
+		ON CONFLICT (repo, fingerprint) DO UPDATE SET
+			issue_number = EXCLUDED.issue_number,
+			issue_url = EXCLUDED.issue_url,
+			state = EXCLUDED.state,
+			body_hash = EXCLUDED.body_hash,
+			last_score = EXCLUDED.last_score,
+			last_priority = EXCLUDED.last_priority,
+			updated_at = now()
+	`
+	_, err := s.pool.Exec(ctx, query, repo, fingerprint, issueNumber, issueURL, state, bodyHash, lastScore, lastPriority)
+	return err
+}
+
+// GetIssueLink retrieves a stored GitHub issue link.
+func (s *Store) GetIssueLink(ctx context.Context, repo, fingerprint string) (interface{}, error) {
+	query := `
+		SELECT repo, fingerprint, issue_number, issue_url, state, body_hash, last_score, last_priority, created_at, updated_at
+		FROM github_issues
+		WHERE repo = $1 AND fingerprint = $2
+	`
+	var link IssueLink
+	err := s.pool.QueryRow(ctx, query, repo, fingerprint).Scan(
+		&link.Repo, &link.Fingerprint, &link.IssueNumber, &link.IssueURL, &link.State, &link.BodyHash, &link.LastScore, &link.LastPriority, &link.CreatedAt, &link.UpdatedAt,
+	)
+	if err != nil {
+		if err.Error() == "no rows in result set" {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("failed to query issue link: %w", err)
+	}
+	return &link, nil
+}
+
+// IssueLink represents a stored GitHub issue link.
+type IssueLink struct {
+	Repo         string
+	Fingerprint  string
+	IssueNumber  int
+	IssueURL     string
+	State        string
+	BodyHash     string
+	LastScore    int
+	LastPriority string
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
 }
 
 // marshalJSON is a helper to marshal objects to JSON bytes.
