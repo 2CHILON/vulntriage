@@ -1,0 +1,131 @@
+name: Security scan
+
+permissions:
+  contents: read
+
+on:
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 2 * * 0"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  TRIVY_IMAGE: aquasec/trivy:0.76.2
+  SEMGREP_IMAGE: semgrep/semgrep:1.185.0
+
+jobs:
+  scan:
+    name: Scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Create .env
+        run: |
+          set -euo pipefail
+          cp .env.example .env
+          db_password=$(openssl rand -hex 16)
+          sed -i "s/^DATABASE_URL=.*/DATABASE_URL=postgres:\/\/postgres:$db_password@postgres:5432\/vulntriage/" .env
+          sed -i 's/^LLM_PROVIDER=.*/LLM_PROVIDER=mock/' .env
+          sed -i 's/^GITHUB_ENABLE_WRITES=.*/GITHUB_ENABLE_WRITES=false/' .env
+          echo "::add-mask::$db_password"
+
+      - name: Set SOURCE_DIR
+        run: |
+          set -euo pipefail
+          sed -i "s|^SOURCE_DIR=.*|SOURCE_DIR=$GITHUB_WORKSPACE|" .env
+
+      - name: Run scanners
+        run: |
+          set -euo pipefail
+          bash scripts/run-scanners.sh . scan-output
+
+      - name: Start Docker Compose
+        run: |
+          set -euo pipefail
+          cd deploy
+          docker compose up -d --build
+
+      - name: Wait for postgres health
+        run: |
+          set -euo pipefail
+          max_retries=30
+          retry_count=0
+          while [ $retry_count -lt $max_retries ]; do
+            if docker compose -f deploy/docker-compose.yml exec -T postgres pg_isready -U postgres &>/dev/null; then
+              echo "PostgreSQL is ready"
+              exit 0
+            fi
+            retry_count=$((retry_count + 1))
+            sleep 2
+          done
+          echo "ERROR: PostgreSQL failed to become ready"
+          exit 1
+
+      - name: Wait for llm-service health
+        run: |
+          set -euo pipefail
+          max_retries=30
+          retry_count=0
+          while [ $retry_count -lt $max_retries ]; do
+            if docker compose -f deploy/docker-compose.yml exec -T llm-service python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)" &>/dev/null; then
+              echo "LLM service is ready"
+              exit 0
+            fi
+            retry_count=$((retry_count + 1))
+            sleep 2
+          done
+          echo "ERROR: LLM service failed to become ready"
+          exit 1
+
+      - name: Wait for orchestrator health
+        run: |
+          set -euo pipefail
+          max_retries=30
+          retry_count=0
+          while [ $retry_count -lt $max_retries ]; do
+            status=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:8080/health 2>/dev/null || echo "000")
+            if [ "$status" = "200" ]; then
+              echo "Orchestrator is ready"
+              exit 0
+            fi
+            retry_count=$((retry_count + 1))
+            sleep 2
+          done
+          echo "ERROR: Orchestrator failed to become ready"
+          exit 1
+
+      - name: Upload scan results
+        run: |
+          set -euo pipefail
+          bash scripts/upload-results.sh scan-output http://localhost:8080 "ci-$(date +%s)"
+
+      - name: Teardown
+        if: always()
+        run: |
+          set -euo pipefail
+          cd deploy
+          docker compose down -v
+
+      - name: Show logs
+        if: always()
+        run: |
+          set -euo pipefail
+          cd deploy
+          docker compose logs --tail 100 2>/dev/null || true
+
+      - name: Upload artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: scan-results
+          path: scan-output/
+          retention-days: 7
+          if-no-files-found: ignore
