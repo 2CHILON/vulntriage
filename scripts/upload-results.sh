@@ -70,7 +70,7 @@ http_code=$(curl --fail-with-body -s -w "%{http_code}" -X POST "$base_url/api/v1
     \"sarif_data\": $trivy_sarif
   }" -o "$upload_response" || echo "FAILED")
 
-if [ "$http_code" != "200" ]; then
+if [ "$http_code" != "200" ] && [ "$http_code" != "201" ]; then
   echo "ERROR: Upload Trivy failed with HTTP $http_code"
   cat "$upload_response"
   exit 1
@@ -87,7 +87,7 @@ http_code=$(curl --fail-with-body -s -w "%{http_code}" -X POST "$base_url/api/v1
     \"sarif_data\": $semgrep_sarif
   }" -o "$upload_response" || echo "FAILED")
 
-if [ "$http_code" != "200" ]; then
+if [ "$http_code" != "200" ] && [ "$http_code" != "201" ]; then
   echo "ERROR: Upload Semgrep failed with HTTP $http_code"
   cat "$upload_response"
   exit 1
