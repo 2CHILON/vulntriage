@@ -156,7 +156,7 @@ jobs:
       - name: Check no secrets or GITHUB_TOKEN
         run: |
           set -euo pipefail
-          if grep -h -E 'secrets\.|GITHUB_TOKEN' .github/workflows/*.yml | grep -v '^[[:space:]]*#'; then
+          if grep -h -E 'secrets\.|GITHUB_TOKEN' .github/workflows/*.yml | grep -v '^[[:space:]]*#' | grep -v "grep -h -E"; then
             echo "ERROR: workflows must not reference secrets or GITHUB_TOKEN"
             exit 1
           fi
