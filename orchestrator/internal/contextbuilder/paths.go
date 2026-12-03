@@ -21,6 +21,12 @@ func ResolveSafePath(root, findingFile string) (absPath string, err error) {
 	// Normalize forward slashes first (cross-platform)
 	normalized := strings.ReplaceAll(findingFile, "\\", "/")
 
+	// Reject Windows absolute paths (e.g., C:\path, C:/path, D:\path, etc.)
+	// Match both backslash and forward slash formats
+	if len(normalized) >= 3 && normalized[1] == ':' && (normalized[0] >= 'A' && normalized[0] <= 'Z' || normalized[0] >= 'a' && normalized[0] <= 'z') {
+		return "", fmt.Errorf("finding file is an absolute path: %s", findingFile)
+	}
+
 	// Reject absolute paths that don't start with the root
 	if filepath.IsAbs(findingFile) {
 		return "", fmt.Errorf("finding file is an absolute path: %s", findingFile)
