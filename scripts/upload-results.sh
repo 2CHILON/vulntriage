@@ -66,11 +66,10 @@ trap "rm -f $upload_response" EXIT
 trivy_payload=$(mktemp)
 trap "rm -f $trivy_payload $upload_response" EXIT
 
-jq -n --argjson sarif "$trivy_sarif" "{
-  \"scan_id\": \"$scan_id\",
-  \"tool_name\": \"trivy\",
-  \"sarif_data\": \$sarif
-}" > "$trivy_payload"
+# Build Trivy payload by reading the file directly (avoids large argument issue)
+jq --arg scan_id "$scan_id" --arg tool_name "trivy" \
+  '{scan_id: $scan_id, tool_name: $tool_name, sarif_data: .}' \
+  "$trivy_file" > "$trivy_payload"
 
 http_code=$(curl --fail-with-body -s -w "%{http_code}" -X POST "$base_url/api/v1/scans" \
   -H "Content-Type: application/json" \
@@ -89,11 +88,10 @@ jq . "$upload_response" > "$out_dir/upload-trivy.json"
 semgrep_payload=$(mktemp)
 trap "rm -f $semgrep_payload $upload_response" EXIT
 
-jq -n --argjson sarif "$semgrep_sarif" "{
-  \"scan_id\": \"$scan_id\",
-  \"tool_name\": \"semgrep\",
-  \"sarif_data\": \$sarif
-}" > "$semgrep_payload"
+# Build Semgrep payload by reading the file directly (avoids large argument issue)
+jq --arg scan_id "$scan_id" --arg tool_name "semgrep" \
+  '{scan_id: $scan_id, tool_name: $tool_name, sarif_data: .}' \
+  "$semgrep_file" > "$semgrep_payload"
 
 http_code=$(curl --fail-with-body -s -w "%{http_code}" -X POST "$base_url/api/v1/scans" \
   -H "Content-Type: application/json" \
