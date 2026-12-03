@@ -273,7 +273,6 @@ func (s *Service) IssueScan(ctx context.Context, scanID string, opts Options) (*
 			}
 		}
 
-
 		bd, err := toBreakdown(sf.Breakdown)
 		if err != nil {
 			log.Printf("issues: finding=%s skipped: breakdown unreadable", sf.FindingID)
@@ -465,6 +464,7 @@ func appendIfMissing(slice []string, s string) []string {
 	}
 	return append(slice, s)
 }
+
 // toBreakdown converts a stored breakdown into scoring.Breakdown. Tests pass a
 // typed value; Postgres JSONB comes back as a decoded map or raw bytes.
 func toBreakdown(v interface{}) (*scoring.Breakdown, error) {

@@ -1,6 +1,7 @@
 package contextbuilder
 
 import (
+	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -21,9 +22,20 @@ func ResolveSafePath(root, findingFile string) (absPath string, err error) {
 	// Normalize forward slashes first (cross-platform)
 	normalized := strings.ReplaceAll(findingFile, "\\", "/")
 
+	// Reject Windows absolute paths (e.g., C:\path, C:/path, D:\path, etc.)
+	// Match both backslash and forward slash formats
+	if len(normalized) >= 3 && normalized[1] == ':' && (normalized[0] >= 'A' && normalized[0] <= 'Z' || normalized[0] >= 'a' && normalized[0] <= 'z') {
+		return "", fmt.Errorf("finding file is an absolute path: %s", findingFile)
+	}
+
 	// Reject absolute paths that don't start with the root
 	if filepath.IsAbs(findingFile) {
 		return "", fmt.Errorf("finding file is an absolute path: %s", findingFile)
+	}
+
+	//
+	if isWindowsAbs(findingFile) {
+		return "", errors.New("finding file is an absolute path")
 	}
 
 	// Reject ".." traversals
@@ -86,4 +98,14 @@ func IsSensitiveFile(name string) bool {
 	}
 
 	return false
+}
+
+// isWindowsAbs reports whether p is a Windows drive path (C:\ or C:/) or a UNC
+// path (\\server\share). These are rejected on every OS so that behaviour does
+// not depend on where the service runs.
+func isWindowsAbs(p string) bool {
+	if len(p) >= 2 && p[1] == ':' && ((p[0] >= 'A' && p[0] <= 'Z') || (p[0] >= 'a' && p[0] <= 'z')) {
+		return true
+	}
+	return strings.HasPrefix(p, `\\`) || strings.HasPrefix(p, "//")
 }

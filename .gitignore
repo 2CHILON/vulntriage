@@ -43,3 +43,6 @@ __pycache__/
 .ruff_cache/
 *.pyc
 orchestrator/test-output.txt
+
+# Scan output
+scan-output/

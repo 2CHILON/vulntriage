@@ -31,6 +31,7 @@ type AnalysisView struct {
 	SuggestedFix string
 	Provider     string
 }
+
 // RenderIssue renders the title and body for an issue.
 // It sanitizes file paths, truncates fields, and redacts sensitive content.
 func RenderIssue(canonical *model.Finding, groupMembers []model.Finding, score int, priority string, breakdown *scoring.Breakdown, provider string, fingerprint string, analysis *AnalysisView) *IssueRender {
@@ -255,7 +256,6 @@ func BodyHash(body string) string {
 	hash := sha256.Sum256([]byte(body))
 	return fmt.Sprintf("%x", hash[:])
 }
-
 
 // fencedBlock redacts secrets, neutralizes anything that could look like our
 // marker, caps the length, and wraps the text in a code fence that is longer
