@@ -62,13 +62,19 @@ echo "Uploading Trivy and Semgrep results as scan $scan_id..."
 upload_response=$(mktemp)
 trap "rm -f $upload_response" EXIT
 
+# Use temp file for Trivy payload (may be too large for command line)
+trivy_payload=$(mktemp)
+trap "rm -f $trivy_payload $upload_response" EXIT
+
+jq -n --argjson sarif "$trivy_sarif" "{
+  \"scan_id\": \"$scan_id\",
+  \"tool_name\": \"trivy\",
+  \"sarif_data\": \$sarif
+}" > "$trivy_payload"
+
 http_code=$(curl --fail-with-body -s -w "%{http_code}" -X POST "$base_url/api/v1/scans" \
   -H "Content-Type: application/json" \
-  -d "{
-    \"scan_id\": \"$scan_id\",
-    \"tool_name\": \"trivy\",
-    \"sarif_data\": $trivy_sarif
-  }" -o "$upload_response" || echo "FAILED")
+  -d @"$trivy_payload" -o "$upload_response" || echo "FAILED")
 
 if [ "$http_code" != "200" ] && [ "$http_code" != "201" ]; then
   echo "ERROR: Upload Trivy failed with HTTP $http_code"
@@ -79,13 +85,19 @@ fi
 echo "✓ Trivy uploaded"
 jq . "$upload_response" > "$out_dir/upload-trivy.json"
 
+# Use temp file for Semgrep payload (may be too large for command line)
+semgrep_payload=$(mktemp)
+trap "rm -f $semgrep_payload $upload_response" EXIT
+
+jq -n --argjson sarif "$semgrep_sarif" "{
+  \"scan_id\": \"$scan_id\",
+  \"tool_name\": \"semgrep\",
+  \"sarif_data\": \$sarif
+}" > "$semgrep_payload"
+
 http_code=$(curl --fail-with-body -s -w "%{http_code}" -X POST "$base_url/api/v1/scans" \
   -H "Content-Type: application/json" \
-  -d "{
-    \"scan_id\": \"$scan_id\",
-    \"tool_name\": \"semgrep\",
-    \"sarif_data\": $semgrep_sarif
-  }" -o "$upload_response" || echo "FAILED")
+  -d @"$semgrep_payload" -o "$upload_response" || echo "FAILED")
 
 if [ "$http_code" != "200" ] && [ "$http_code" != "201" ]; then
   echo "ERROR: Upload Semgrep failed with HTTP $http_code"
