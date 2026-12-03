@@ -70,7 +70,7 @@ jobs:
         run: |
           set -euo pipefail
           cd llm-service
-          pip install -r requirements-dev.txt
+          pip install -r requirements.txt -r requirements-dev.txt
 
       - name: Run ruff check
         run: |
@@ -142,8 +142,7 @@ jobs:
       - name: Check workflow actions are allowed
         run: |
           set -euo pipefail
-          allowed_actions='actions/checkout|actions/setup-go|actions/setup-python|actions/upload-artifact'
-          if grep -h "uses:" .github/workflows/*.yml | grep -v "^[[:space:]]*#" | grep -v -E "$allowed_actions"; then
+          if grep -h "^[[:space:]]*-[[:space:]]*uses:" .github/workflows/*.yml | grep -v "actions/checkout@v4" | grep -v "actions/setup-go@v5" | grep -v "actions/setup-python@v5" | grep -v "actions/upload-artifact@v4"; then
             echo "ERROR: workflow uses disallowed action"
             exit 1
           fi
