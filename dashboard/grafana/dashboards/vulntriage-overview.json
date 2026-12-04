@@ -1,0 +1,217 @@
+{
+  "annotations": {
+    "list": [
+      {
+        "builtIn": 1,
+        "datasource": {"type": "grafana", "uid": "-- Grafana --"},
+        "enable": true,
+        "hide": true,
+        "iconColor": "rgba(0, 211, 255, 1)",
+        "name": "Annotations & Alerts",
+        "type": "dashboard"
+      }
+    ]
+  },
+  "description": "VulnTriage security findings dashboard",
+  "editable": false,
+  "fiscalYearStartMonth": 0,
+  "graphTooltip": 0,
+  "id": null,
+  "links": [],
+  "liveNow": false,
+  "panels": [
+    {
+      "datasource": {"type": "postgres", "uid": "vulntriage-pg"},
+      "fieldConfig": {
+        "defaults": {
+          "color": {"mode": "thresholds"},
+          "mappings": [],
+          "thresholds": {"mode": "absolute", "steps": [{"color": "green", "value": null}]}
+        },
+        "overrides": []
+      },
+      "gridPos": {"h": 4, "w": 6, "x": 0, "y": 0},
+      "id": 1,
+      "options": {"graphMode": "none", "orientation": "auto", "textMode": "auto", "colorMode": "background", "justifyMode": "auto"},
+      "pluginVersion": "11.0.0",
+      "targets": [{"rawSql": "SELECT NOW() as time, COUNT(DISTINCT scan_id) FROM dash_scans", "rawQuery": true, "refId": "A", "datasourceUid": "vulntriage-pg"}],
+      "title": "Total Scans",
+      "type": "stat"
+    },
+    {
+      "datasource": {"type": "postgres", "uid": "vulntriage-pg"},
+      "fieldConfig": {
+        "defaults": {
+          "color": {"mode": "thresholds"},
+          "mappings": [],
+          "max": 100,
+          "min": 0,
+          "unit": "percent",
+          "thresholds": {"mode": "absolute", "steps": [{"color": "green", "value": null}]}
+        },
+        "overrides": []
+      },
+      "gridPos": {"h": 4, "w": 6, "x": 6, "y": 0},
+      "id": 2,
+      "options": {"graphMode": "none", "orientation": "auto", "textMode": "auto", "colorMode": "background", "justifyMode": "auto"},
+      "pluginVersion": "11.0.0",
+      "targets": [{"rawSql": "SELECT NOW() as time, reduction_pct FROM dash_scans WHERE scan_id = '${scan}' LIMIT 1", "rawQuery": true, "refId": "A", "datasourceUid": "vulntriage-pg"}],
+      "title": "Alert Reduction %",
+      "type": "stat"
+    },
+    {
+      "datasource": {"type": "postgres", "uid": "vulntriage-pg"},
+      "fieldConfig": {
+        "defaults": {
+          "color": {"mode": "thresholds"},
+          "mappings": [],
+          "max": 100,
+          "min": 0,
+          "thresholds": {"mode": "absolute", "steps": [{"color": "green", "value": null}]}
+        },
+        "overrides": []
+      },
+      "gridPos": {"h": 4, "w": 6, "x": 12, "y": 0},
+      "id": 3,
+      "options": {"graphMode": "none", "orientation": "auto", "textMode": "auto", "colorMode": "background", "justifyMode": "auto"},
+      "pluginVersion": "11.0.0",
+      "targets": [{"rawSql": "SELECT NOW() as time, COALESCE(avg_score, 0) as avg_score FROM dash_scans WHERE scan_id = '${scan}' LIMIT 1", "rawQuery": true, "refId": "A", "datasourceUid": "vulntriage-pg"}],
+      "title": "Average Score",
+      "type": "stat"
+    },
+    {
+      "datasource": {"type": "postgres", "uid": "vulntriage-pg"},
+      "fieldConfig": {
+        "defaults": {
+          "color": {"mode": "palette-classic"},
+          "custom": {"axisCenteredZero": false, "axisColorMode": "text", "axisLabel": "", "axisPlacement": "auto", "barAlignment": 0, "drawStyle": "line", "fillOpacity": 10, "gradientMode": "none", "hideFrom": {"tooltip": false, "viz": false, "legend": false}, "lineInterpolation": "linear", "lineWidth": 1, "pointSize": 5, "scaleDistribution": {"type": "linear"}, "showPoints": "auto", "spanNulls": true, "stacking": {"group": "A", "mode": "none"}, "thresholdsStyle": {"mode": "off"}},
+          "mappings": [],
+          "thresholds": {"mode": "absolute", "steps": [{"color": "green", "value": null}]}
+        },
+        "overrides": []
+      },
+      "gridPos": {"h": 8, "w": 24, "x": 0, "y": 4},
+      "id": 4,
+      "options": {"legend": {"calcs": [], "displayMode": "list", "placement": "bottom", "showLegend": true}, "tooltip": {"mode": "multi", "sort": "none"}},
+      "pluginVersion": "11.0.0",
+      "targets": [{"rawSql": "SELECT created_at as time, findings_total, canonical_total FROM dash_scans WHERE created_at >= NOW() - INTERVAL '90 days' ORDER BY created_at", "rawQuery": true, "refId": "A", "datasourceUid": "vulntriage-pg"}],
+      "title": "Findings Over Time",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {"type": "postgres", "uid": "vulntriage-pg"},
+      "fieldConfig": {
+        "defaults": {
+          "color": {"mode": "palette-classic"},
+          "custom": {"axisCenteredZero": false, "axisColorMode": "text", "axisLabel": "", "axisPlacement": "auto", "barAlignment": 0, "drawStyle": "bars", "fillOpacity": 100, "gradientMode": "none", "hideFrom": {"tooltip": false, "viz": false, "legend": false}, "lineInterpolation": "linear", "lineWidth": 1, "pointSize": 5, "scaleDistribution": {"type": "linear"}, "showPoints": "never", "spanNulls": false, "stacking": {"group": "A", "mode": "normal"}, "thresholdsStyle": {"mode": "off"}},
+          "mappings": [],
+          "thresholds": {"mode": "absolute", "steps": [{"color": "green", "value": null}]}
+        },
+        "overrides": []
+      },
+      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 12},
+      "id": 5,
+      "options": {"legend": {"calcs": [], "displayMode": "list", "placement": "right", "showLegend": true}, "tooltip": {"mode": "multi", "sort": "none"}},
+      "pluginVersion": "11.0.0",
+      "targets": [{"rawSql": "SELECT NOW() as time, priority, COUNT(*) as findings FROM dash_scores WHERE scan_id = '${scan}' GROUP BY priority ORDER BY CASE priority WHEN 'critical' THEN 1 WHEN 'high' THEN 2 WHEN 'medium' THEN 3 WHEN 'low' THEN 4 END", "rawQuery": true, "refId": "A", "datasourceUid": "vulntriage-pg"}],
+      "title": "Priority Distribution",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {"type": "postgres", "uid": "vulntriage-pg"},
+      "fieldConfig": {
+        "defaults": {
+          "color": {"mode": "thresholds"},
+          "custom": {"align": "left", "cellOptions": {"type": "auto"}, "inspect": false},
+          "mappings": [],
+          "thresholds": {"mode": "absolute", "steps": [{"color": "green", "value": null}]}
+        },
+        "overrides": [{"matcher": {"id": "byName", "options": "time"}, "properties": [{"id": "custom.hidden", "value": true}]}, {"matcher": {"id": "byName", "options": "rank"}, "properties": [{"id": "custom.width", "value": 60}]}, {"matcher": {"id": "byName", "options": "location"}, "properties": [{"id": "custom.width", "value": 220}]}, {"matcher": {"id": "byName", "options": "vulnerability"}, "properties": [{"id": "custom.width", "value": 150}]}, {"matcher": {"id": "byName", "options": "confidence"}, "properties": [{"id": "custom.width", "value": 100}]}]
+      },
+      "gridPos": {"h": 8, "w": 12, "x": 12, "y": 12},
+      "id": 6,
+      "options": {"footer": {"countRows": false, "fields": "", "reducer": ["sum"], "show": false}, "showHeader": true, "sortBy": [{"displayName": "confidence", "desc": true}]},
+      "pluginVersion": "11.0.0",
+      "targets": [{"rawSql": "SELECT NOW() as time, row_number() OVER (ORDER BY confidence DESC) as rank, file || ':' || line as location, COALESCE(cve, cwe, 'N/A') as vulnerability, ROUND(confidence::numeric, 2) as confidence FROM dash_scores WHERE scan_id = '${scan}' AND confidence > 0 ORDER BY confidence DESC LIMIT 10", "rawQuery": true, "refId": "A", "datasourceUid": "vulntriage-pg"}],
+      "title": "Top 10 Risks",
+      "type": "table"
+    },
+    {
+      "datasource": {"type": "postgres", "uid": "vulntriage-pg"},
+      "fieldConfig": {
+        "defaults": {
+          "color": {"mode": "palette-classic"},
+          "custom": {"axisCenteredZero": false, "axisColorMode": "text", "axisLabel": "", "axisPlacement": "auto", "barAlignment": 0, "drawStyle": "bars", "fillOpacity": 100, "gradientMode": "none", "hideFrom": {"tooltip": false, "viz": false, "legend": false}, "lineInterpolation": "linear", "lineWidth": 1, "pointSize": 5, "scaleDistribution": {"type": "linear"}, "showPoints": "never", "spanNulls": false, "stacking": {"group": "A", "mode": "normal"}, "thresholdsStyle": {"mode": "off"}},
+          "mappings": [],
+          "thresholds": {"mode": "absolute", "steps": [{"color": "green", "value": null}]}
+        },
+        "overrides": []
+      },
+      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 20},
+      "id": 7,
+      "options": {"legend": {"calcs": [], "displayMode": "table", "placement": "right", "showLegend": true}, "tooltip": {"mode": "multi", "sort": "none"}},
+      "pluginVersion": "11.0.0",
+      "targets": [{"rawSql": "SELECT NOW() as time, source, severity, findings FROM dash_findings_by_source WHERE scan_id = '${scan}' ORDER BY source, severity", "rawQuery": true, "refId": "A", "datasourceUid": "vulntriage-pg"}],
+      "title": "Findings by Source and Severity",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {"type": "postgres", "uid": "vulntriage-pg"},
+      "fieldConfig": {
+        "defaults": {
+          "color": {"mode": "palette-classic"},
+          "custom": {"axisCenteredZero": false, "axisColorMode": "text", "axisLabel": "", "axisPlacement": "auto", "barAlignment": 0, "drawStyle": "bars", "fillOpacity": 100, "gradientMode": "none", "hideFrom": {"tooltip": false, "viz": false, "legend": false}, "lineInterpolation": "linear", "lineWidth": 1, "pointSize": 5, "scaleDistribution": {"type": "linear"}, "showPoints": "never", "spanNulls": false, "stacking": {"group": "A", "mode": "normal"}, "thresholdsStyle": {"mode": "off"}},
+          "mappings": [],
+          "thresholds": {"mode": "absolute", "steps": [{"color": "green", "value": null}]}
+        },
+        "overrides": []
+      },
+      "gridPos": {"h": 8, "w": 12, "x": 12, "y": 20},
+      "id": 8,
+      "options": {"legend": {"calcs": [], "displayMode": "table", "placement": "right", "showLegend": true}, "tooltip": {"mode": "multi", "sort": "none"}},
+      "pluginVersion": "11.0.0",
+      "targets": [{"rawSql": "SELECT NOW() as time, repo, state, last_priority, issues FROM dash_issues ORDER BY repo, state LIMIT 100", "rawQuery": true, "refId": "A", "datasourceUid": "vulntriage-pg"}],
+      "title": "Issues by Repo and State",
+      "type": "timeseries"
+    }
+  ],
+  "refresh": "30s",
+  "schemaVersion": 39,
+  "style": "dark",
+  "tags": ["vulntriage"],
+  "templating": {
+    "list": [
+      {
+        "allValue": null,
+        "current": {"selected": true, "text": "fresh-2", "value": "fresh-2"},
+        "datasource": {"type": "postgres", "uid": "vulntriage-pg"},
+        "definition": "SELECT scan_id AS __text, scan_id AS __value FROM dash_scans ORDER BY created_at DESC LIMIT 50",
+        "hide": 0,
+        "includeAll": false,
+        "label": "Scan",
+        "multi": false,
+        "name": "scan",
+        "options": [
+          {"text": "fresh-2", "value": "fresh-2"},
+          {"text": "fresh-1", "value": "fresh-1"}
+        ],
+        "query": "SELECT scan_id AS __text, scan_id AS __value FROM dash_scans ORDER BY created_at DESC LIMIT 50",
+        "queryValue": "",
+        "refresh": 1,
+        "regex": "",
+        "skipUrlSync": false,
+        "sort": 0,
+        "tagValuesQuery": "",
+        "tagsQuery": "",
+        "type": "query"
+      }
+    ]
+  },
+  "time": {"from": "now-90d", "to": "now"},
+  "timepicker": {},
+  "timezone": "",
+  "title": "VulnTriage Overview",
+  "uid": "vulntriage-overview",
+  "version": 1,
+  "weekStart": ""
+}
