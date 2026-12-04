@@ -82,5 +82,58 @@ services:
       start_period: 10s
     restart: unless-stopped
 
+  grafana-db-init:
+    image: postgres:16-alpine
+    container_name: vulntriage-grafana-db-init
+    profiles: ["dashboard"]
+    restart: "no"
+    environment:
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: vulntriage
+      DB_USER: postgres
+      DB_PASSWORD: postgres
+      GRAFANA_DB_PASSWORD: ${GRAFANA_DB_PASSWORD:-}
+    volumes:
+      - ../dashboard/grafana/dashboard-views.sql:/dashboard/dashboard-views.sql:ro
+      - ../dashboard/grafana/init-readonly-role.sh:/init-readonly-role.sh:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    entrypoint: sh
+    command:
+      - /init-readonly-role.sh
+
+  grafana:
+    image: grafana/grafana:13.3.2
+    container_name: vulntriage-grafana
+    profiles: ["dashboard"]
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_INSTALL_PLUGINS: ""
+      GF_SECURITY_ALLOW_EMBED_INIT_STATE_IN_VIEW: "true"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_CHECK_FOR_UPDATES: "false"
+      GRAFANA_DB_PASSWORD: ${GRAFANA_DB_PASSWORD:-}
+    ports:
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - ../dashboard/grafana/provisioning/datasources:/etc/grafana/provisioning/datasources:ro
+      - ../dashboard/grafana/provisioning/dashboards:/etc/grafana/provisioning/dashboards:ro
+      - ../dashboard/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana_data:/var/lib/grafana
+    depends_on:
+      grafana-db-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3000/api/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
 volumes:
   postgres_data:
+  grafana_data:
