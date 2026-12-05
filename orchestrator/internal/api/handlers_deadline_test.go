@@ -90,3 +90,23 @@ func (ds *dummyStore) UpsertIssueLink(ctx context.Context, repo, fingerprint str
 func (ds *dummyStore) GetIssueLink(ctx context.Context, repo, fingerprint string) (interface{}, error) {
 	return nil, nil
 }
+
+func (ds *dummyStore) UpsertFeedback(ctx context.Context, record interface{}) error {
+	return nil
+}
+
+func (ds *dummyStore) GetFeedback(ctx context.Context, repo, fingerprint string) (interface{}, error) {
+	return nil, nil
+}
+
+func (ds *dummyStore) ListFeedback(ctx context.Context, repo string, limit int) (interface{}, error) {
+	return nil, nil
+}
+
+func (ds *dummyStore) DeleteManualFeedback(ctx context.Context, repo, fingerprint string) error {
+	return nil
+}
+
+func (ds *dummyStore) DeleteGithubFeedbackNotIn(ctx context.Context, repo string, fingerprints []string) error {
+	return nil
+}
