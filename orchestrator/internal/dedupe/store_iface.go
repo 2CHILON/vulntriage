@@ -36,6 +36,18 @@ type FindingStore interface {
 	UpsertIssueLink(ctx context.Context, repo, fingerprint string, issueNumber int, issueURL, state, bodyHash string, lastScore int, lastPriority string) error
 	// GetIssueLink retrieves a stored issue link.
 	GetIssueLink(ctx context.Context, repo, fingerprint string) (interface{}, error)
+	// UpsertFeedback stores or updates a feedback record (manual or github_label source).
+	// If a manual record exists for the same fingerprint, it is not overwritten by a github_label record.
+	UpsertFeedback(ctx context.Context, record interface{}) error
+	// GetFeedback retrieves a feedback record by repo and fingerprint.
+	GetFeedback(ctx context.Context, repo, fingerprint string) (interface{}, error)
+	// ListFeedback retrieves feedback records for a repo, newest first, up to limit.
+	ListFeedback(ctx context.Context, repo string, limit int) (interface{}, error)
+	// DeleteManualFeedback removes a manual feedback record (not github_label).
+	DeleteManualFeedback(ctx context.Context, repo, fingerprint string) error
+	// DeleteGithubFeedbackNotIn removes all github_label feedback records for a repo
+	// whose fingerprint is not in the provided list.
+	DeleteGithubFeedbackNotIn(ctx context.Context, repo string, fingerprints []string) error
 }
 
 // DedupeStats holds statistics from a DedupeScan operation.
