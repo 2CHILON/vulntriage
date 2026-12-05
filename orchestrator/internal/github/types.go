@@ -10,6 +10,13 @@ type Repo struct {
 	FullName string `json:"full_name"`
 }
 
+// Label represents a GitHub issue label.
+type Label struct {
+	ID    int    `json:"id"`
+	Name  string `json:"name"`
+	Color string `json:"color"`
+}
+
 // Issue represents a GitHub issue.
 type Issue struct {
 	Number      int       `json:"number"`
@@ -17,6 +24,7 @@ type Issue struct {
 	Body        string    `json:"body"`
 	State       string    `json:"state"`
 	URL         string    `json:"html_url"`
+	Labels      []Label   `json:"labels"`
 	PullRequest *struct{} `json:"pull_request"`
 }
 

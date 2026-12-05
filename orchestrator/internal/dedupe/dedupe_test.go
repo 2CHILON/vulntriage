@@ -425,6 +425,26 @@ func (f *FakeScannerForTesting) GetIssueLink(ctx context.Context, repo, fingerpr
 	return nil, nil
 }
 
+func (f *FakeScannerForTesting) UpsertFeedback(ctx context.Context, record interface{}) error {
+	return nil
+}
+
+func (f *FakeScannerForTesting) GetFeedback(ctx context.Context, repo, fingerprint string) (interface{}, error) {
+	return nil, nil
+}
+
+func (f *FakeScannerForTesting) ListFeedback(ctx context.Context, repo string, limit int) (interface{}, error) {
+	return nil, nil
+}
+
+func (f *FakeScannerForTesting) DeleteManualFeedback(ctx context.Context, repo, fingerprint string) error {
+	return nil
+}
+
+func (f *FakeScannerForTesting) DeleteGithubFeedbackNotIn(ctx context.Context, repo string, fingerprints []string) error {
+	return nil
+}
+
 // TestDedupeScan_Idempotence verifies that calling DedupeScan twice on the same scan
 // produces identical results (case 3 from requirements).
 func TestDedupeScan_Idempotence(t *testing.T) {

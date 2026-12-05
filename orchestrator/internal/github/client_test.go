@@ -107,6 +107,97 @@ func TestListIssuesSkipsPullRequests(t *testing.T) {
 	}
 }
 
+func TestListIssuesDecodesLabelsBodyAndState(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/repos/owner/repo/issues" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		fmt.Fprint(w, `[
+			{
+				"number":1,
+				"title":"[VulnTriage][critical 95] CVE-2024-1234 in src/app.js",
+				"body":"<!-- vulntriage:fp=a1b2c3d4e5f6g7h8 -->\nSome issue body with marker.",
+				"state":"open",
+				"html_url":"https://github.com/owner/repo/issues/1",
+				"labels":[
+					{"id":1,"name":"vulntriage","color":"ff0000"},
+					{"id":2,"name":"false-positive","color":"cccccc"}
+				],
+				"pull_request":null
+			},
+			{
+				"number":2,
+				"title":"Another Issue",
+				"body":"<!-- vulntriage:fp=b2c3d4e5f6g7h8i9 -->\nAnother body.",
+				"state":"closed",
+				"html_url":"https://github.com/owner/repo/issues/2",
+				"labels":[
+					{"id":3,"name":"vulntriage","color":"ff0000"}
+				],
+				"pull_request":null
+			}
+		]`)
+	}))
+	defer server.Close()
+
+	client := NewClient(server.URL, "test-token", 10*time.Second)
+	issues, err := client.ListIssues("owner/repo", "", "all", 1, 100)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if len(issues) != 2 {
+		t.Errorf("expected 2 issues, got %d", len(issues))
+	}
+
+	// Check issue 1: title, body, state decoded, labels present with names
+	if issues[0].Number != 1 {
+		t.Errorf("expected issue number 1, got %d", issues[0].Number)
+	}
+	if issues[0].Title != "[VulnTriage][critical 95] CVE-2024-1234 in src/app.js" {
+		t.Errorf("unexpected title: %s", issues[0].Title)
+	}
+	if !contains(issues[0].Body, "vulntriage:fp=") {
+		t.Error("body marker not decoded")
+	}
+	if issues[0].State != "open" {
+		t.Errorf("expected state open, got %s", issues[0].State)
+	}
+	if len(issues[0].Labels) != 2 {
+		t.Errorf("expected 2 labels, got %d", len(issues[0].Labels))
+	}
+
+	// Check label names
+	labelNames := make(map[string]bool)
+	for _, label := range issues[0].Labels {
+		labelNames[label.Name] = true
+	}
+	if !labelNames["vulntriage"] {
+		t.Error("expected label 'vulntriage'")
+	}
+	if !labelNames["false-positive"] {
+		t.Error("expected label 'false-positive'")
+	}
+
+	// Check issue 2: state closed
+	if issues[1].State != "closed" {
+		t.Errorf("expected state closed, got %s", issues[1].State)
+	}
+}
+
+func contains(s, substr string) bool {
+	for i := 0; i < len(s)-len(substr)+1; i++ {
+		if s[i:i+len(substr)] == substr {
+			return true
+		}
+	}
+	return false
+}
+
 func TestUnauthorized401(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusUnauthorized)
