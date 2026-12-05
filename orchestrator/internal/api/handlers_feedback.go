@@ -224,6 +224,7 @@ func computeFingerprint(finding interface{}) string {
 	// For now, return a dummy value that tests can override.
 	return "0000000000000000"
 }
+
 // Route dispatches /api/v1/feedback requests to the matching handler.
 func (fh *FeedbackHandler) Route(w http.ResponseWriter, r *http.Request) {
 	rest := strings.Trim(strings.TrimPrefix(r.URL.Path, "/api/v1/feedback"), "/")
