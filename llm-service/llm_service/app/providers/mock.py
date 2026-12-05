@@ -28,6 +28,9 @@ class MockProvider(LLMProvider):
         severity = self._extract_severity(user)
         has_cve_or_cwe = self._has_cve_or_cwe(user)
 
+        # Count feedback examples
+        feedback_count = len(re.findall(r"^FEEDBACK_EXAMPLE ", user, re.MULTILINE))
+
         # Determine exploitability
         exploitable = (severity in ("critical", "high")) and has_cve_or_cwe
 
@@ -53,7 +56,7 @@ class MockProvider(LLMProvider):
         result = {
             "exploitable": exploitable,
             "confidence": confidence,
-            "reasoning": f"MOCK PROVIDER – not a real analysis: severity={severity}, has_cve_or_cwe={has_cve_or_cwe}",
+            "reasoning": f"MOCK PROVIDER – not a real analysis: severity={severity}, has_cve_or_cwe={has_cve_or_cwe}, feedback_examples={feedback_count}",
             "suggested_fix": "No real fix available from mock provider",
             "priority": priority,
         }

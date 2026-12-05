@@ -28,11 +28,25 @@ class ContextInput(BaseModel):
     model_config = {"extra": "forbid"}
 
 
+class FeedbackExample(BaseModel):
+    """Past reviewer verdict on a similar finding."""
+
+    match: Literal["same_cve", "same_weakness"]
+    verdict: Literal["false_positive", "confirmed"]
+    cve: Optional[str] = None
+    cwe: Optional[str] = None
+    file_hint: Optional[str] = None
+    note: Optional[str] = Field(None, max_length=300)
+
+    model_config = {"extra": "forbid"}
+
+
 class AnalyzeRequest(BaseModel):
     """Request to analyze a finding."""
 
     finding: Finding
     context: Optional[ContextInput] = None
+    feedback_examples: list[FeedbackExample] = Field(default_factory=list, max_length=5)
 
     model_config = {"extra": "forbid"}
 

@@ -135,3 +135,45 @@ class TestMockProvider:
         assert "reasoning" in result
         assert "suggested_fix" in result
         assert "priority" in result
+
+    def test_mock_provider_feedback_examples_count(self):
+        """Mock provider reports feedback_examples count in reasoning."""
+        provider = MockProvider()
+        system = "You are a security analyst."
+        # Simulate a user prompt with 2 feedback examples
+        user = """FINDING:
+  ID: f1
+  Source: trivy
+  Severity: "critical"
+  CVE: CVE-2024-1234
+
+<<<UNTRUSTED_FEEDBACK_START>>>
+FEEDBACK_EXAMPLE match=same_cve verdict=false_positive cve=CVE-2024-1234 cwe= file= note=test1
+FEEDBACK_EXAMPLE match=same_weakness verdict=confirmed cve= cwe=CWE-89 file= note=test2
+<<<UNTRUSTED_FEEDBACK_END>>>
+
+Provide your analysis:"""
+
+        response = provider.complete(system, user)
+        result = json.loads(response)
+
+        # Should report feedback_examples=2 in reasoning
+        assert "feedback_examples=2" in result["reasoning"]
+
+    def test_mock_provider_no_feedback_examples(self):
+        """Mock provider reports feedback_examples=0 when none present."""
+        provider = MockProvider()
+        system = "You are a security analyst."
+        user = """FINDING:
+  ID: f1
+  Source: trivy
+  Severity: "critical"
+  CVE: CVE-2024-1234
+
+Provide your analysis:"""
+
+        response = provider.complete(system, user)
+        result = json.loads(response)
+
+        # Should report feedback_examples=0 in reasoning
+        assert "feedback_examples=0" in result["reasoning"]

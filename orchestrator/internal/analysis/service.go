@@ -6,11 +6,26 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/2CHILON/vulntriage/orchestrator/internal/contextbuilder"
 	"github.com/2CHILON/vulntriage/orchestrator/internal/llmclient"
 	"github.com/2CHILON/vulntriage/orchestrator/internal/model"
 )
+
+// FeedbackRecord represents a past reviewer verdict.
+type FeedbackRecord struct {
+	CVE      string
+	CWE      string
+	FileHint string
+	Note     string
+	Verdict  string
+}
+
+// FeedbackLister provides past feedback records, newest first.
+type FeedbackLister interface {
+	ListFeedback(ctx context.Context, repo string, limit int) ([]FeedbackRecord, error)
+}
 
 // AnalysisStore defines methods needed to store analysis results.
 type AnalysisStore interface {
@@ -88,6 +103,8 @@ type Service struct {
 	maxFindings        int
 	minSeverityRanking int
 	overallTimeout     time.Duration
+	feedbackLister     FeedbackLister
+	repo               string
 }
 
 // NewService creates a new analysis service.
@@ -111,6 +128,100 @@ func NewService(
 	}
 }
 
+// SetFeedbackLister sets optional feedback lister (for feedback examples).
+func (s *Service) SetFeedbackLister(lister FeedbackLister, repo string) {
+	s.feedbackLister = lister
+	s.repo = repo
+}
+
+// loadFeedbackExamples loads up to 200 feedback records and matches them to the finding.
+func (s *Service) loadFeedbackExamples(records []FeedbackRecord, f model.Finding) []llmclient.FeedbackExample {
+	var examples []llmclient.FeedbackExample
+
+	// First pass: same_cve matches
+	for _, rec := range records {
+		if len(examples) >= 3 {
+			break
+		}
+		if f.CVE != "" && f.CVE == rec.CVE && (rec.Verdict == "false_positive" || rec.Verdict == "confirmed") {
+			sanitized := sanitizeFeedback(rec)
+			examples = append(examples, llmclient.FeedbackExample{
+				Match:    "same_cve",
+				Verdict:  rec.Verdict,
+				CVE:      &rec.CVE,
+				CWE:      ifNotEmpty(rec.CWE),
+				FileHint: ifNotEmpty(sanitized.FileHint),
+				Note:     ifNotEmpty(sanitized.Note),
+			})
+		}
+	}
+
+	// Second pass: same_weakness matches (if room remains)
+	for _, rec := range records {
+		if len(examples) >= 3 {
+			break
+		}
+		if f.CWE != "" && f.CWE == rec.CWE && (f.CVE == "" || rec.CVE != f.CVE) && (rec.Verdict == "false_positive" || rec.Verdict == "confirmed") {
+			sanitized := sanitizeFeedback(rec)
+			examples = append(examples, llmclient.FeedbackExample{
+				Match:    "same_weakness",
+				Verdict:  rec.Verdict,
+				CVE:      ifNotEmpty(rec.CVE),
+				CWE:      &rec.CWE,
+				FileHint: ifNotEmpty(sanitized.FileHint),
+				Note:     ifNotEmpty(sanitized.Note),
+			})
+		}
+	}
+
+	if len(examples) == 0 {
+		return nil
+	}
+	return examples
+}
+
+// sanitizeFeedback redacts secrets, removes control chars/newlines, truncates.
+func sanitizeFeedback(rec FeedbackRecord) FeedbackRecord {
+	note := rec.Note
+	if note != "" {
+		redacted, _ := contextbuilder.Redact(note)
+		note = redacted
+		note = strings.Map(func(r rune) rune {
+			if unicode.IsControl(r) {
+				return -1
+			}
+			return r
+		}, note)
+		note = truncateRunes(note, 300)
+	}
+
+	fileHint := rec.FileHint
+	fileHint = truncateRunes(fileHint, 60)
+
+	return FeedbackRecord{
+		CVE:      rec.CVE,
+		CWE:      rec.CWE,
+		FileHint: fileHint,
+		Note:     note,
+		Verdict:  rec.Verdict,
+	}
+}
+
+func truncateRunes(value string, limit int) string {
+	runes := []rune(value)
+	if len(runes) > limit {
+		return string(runes[:limit])
+	}
+	return value
+}
+
+func ifNotEmpty(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
+}
+
 // AnalyzeScan processes canonical findings for a scan and stores analysis results.
 func (s *Service) AnalyzeScan(ctx context.Context, scanID string, opts Options) (*Summary, error) {
 	summary := &Summary{
@@ -129,6 +240,15 @@ func (s *Service) AnalyzeScan(ctx context.Context, scanID string, opts Options) 
 	}
 
 	summary.Considered = len(findings)
+
+	var feedbackRecords []FeedbackRecord
+	if s.feedbackLister != nil {
+		feedbackRecords, err = s.feedbackLister.ListFeedback(analyzeCtx, s.repo, 200)
+		if err != nil {
+			log.Printf("feedback unavailable; continuing without examples")
+			feedbackRecords = nil
+		}
+	}
 
 	// Filter findings for analysis
 	var toAnalyze []model.Finding
@@ -199,6 +319,9 @@ func (s *Service) AnalyzeScan(ctx context.Context, scanID string, opts Options) 
 			ctxResult := s.builder.Build(f)
 			codeSnippet, depUsage := ctxResult.ToLLMContext()
 
+			// Load feedback examples
+			feedbackExamples := s.loadFeedbackExamples(feedbackRecords, f)
+
 			// Create request
 			severity := f.Severity
 			file := f.File
@@ -218,6 +341,7 @@ func (s *Service) AnalyzeScan(ctx context.Context, scanID string, opts Options) 
 					CVE:         &cve,
 					Description: &desc,
 				},
+				FeedbackExamples: feedbackExamples,
 			}
 
 			if codeSnippet != "" || depUsage != "" {

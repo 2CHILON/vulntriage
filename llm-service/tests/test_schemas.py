@@ -7,8 +7,73 @@ from llm_service.app.schemas import (
     AnalyzeRequest,
     AnalyzeResponse,
     ContextInput,
+    FeedbackExample,
     Finding,
 )
+
+
+class TestFeedbackExample:
+    """Test FeedbackExample schema."""
+
+    def test_feedback_example_valid_minimal(self):
+        """FeedbackExample with match and verdict only."""
+        ex = FeedbackExample(match="same_cve", verdict="false_positive")
+        assert ex.match == "same_cve"
+        assert ex.verdict == "false_positive"
+        assert ex.cve is None
+
+    def test_feedback_example_valid_full(self):
+        """FeedbackExample with all fields."""
+        ex = FeedbackExample(
+            match="same_weakness",
+            verdict="confirmed",
+            cve="CVE-2024-1234",
+            cwe="CWE-89",
+            file_hint="app.py:line 10",
+            note="This was confirmed as exploitable",
+        )
+        assert ex.match == "same_weakness"
+        assert ex.verdict == "confirmed"
+        assert ex.cve == "CVE-2024-1234"
+
+    def test_feedback_example_invalid_match(self):
+        """FeedbackExample rejects invalid match."""
+        with pytest.raises(ValidationError):
+            FeedbackExample(match="invalid_match", verdict="false_positive")
+
+    def test_feedback_example_invalid_verdict(self):
+        """FeedbackExample rejects invalid verdict."""
+        with pytest.raises(ValidationError):
+            FeedbackExample(match="same_cve", verdict="unknown")
+
+    def test_feedback_example_note_too_long_rejected(self):
+        """FeedbackExample rejects note > 300 chars."""
+        long_note = "x" * 301
+        with pytest.raises(ValidationError):
+            FeedbackExample(
+                match="same_cve",
+                verdict="false_positive",
+                note=long_note,
+            )
+
+    def test_feedback_example_note_300_chars_accepted(self):
+        """FeedbackExample accepts note with exactly 300 chars."""
+        note = "x" * 300
+        ex = FeedbackExample(
+            match="same_cve",
+            verdict="false_positive",
+            note=note,
+        )
+        assert len(ex.note) == 300
+
+    def test_feedback_example_rejects_extra_field(self):
+        """FeedbackExample rejects unknown extra fields."""
+        with pytest.raises(ValidationError):
+            FeedbackExample(
+                match="same_cve",
+                verdict="false_positive",
+                extra_field="value",
+            )
 
 
 class TestFinding:
@@ -184,6 +249,46 @@ class TestAnalyzeRequest:
         req = AnalyzeRequest(finding=Finding(id="f1", source="trivy"))
         assert req.finding.id == "f1"
         assert req.context is None
+
+    def test_analyze_request_with_feedback_examples(self):
+        """AnalyzeRequest with feedback_examples."""
+        ex1 = FeedbackExample(match="same_cve", verdict="false_positive")
+        ex2 = FeedbackExample(match="same_weakness", verdict="confirmed")
+        req = AnalyzeRequest(
+            finding=Finding(id="f1", source="trivy"),
+            feedback_examples=[ex1, ex2],
+        )
+        assert len(req.feedback_examples) == 2
+        assert req.feedback_examples[0].match == "same_cve"
+
+    def test_analyze_request_feedback_examples_default_empty(self):
+        """AnalyzeRequest without feedback_examples defaults to empty list."""
+        req = AnalyzeRequest(finding=Finding(id="f1", source="trivy"))
+        assert req.feedback_examples == []
+
+    def test_analyze_request_feedback_examples_max_5(self):
+        """AnalyzeRequest rejects > 5 feedback examples."""
+        examples = [
+            FeedbackExample(match="same_cve", verdict="false_positive")
+            for _ in range(6)
+        ]
+        with pytest.raises(ValidationError):
+            AnalyzeRequest(
+                finding=Finding(id="f1", source="trivy"),
+                feedback_examples=examples,
+            )
+
+    def test_analyze_request_feedback_examples_exactly_5_accepted(self):
+        """AnalyzeRequest accepts exactly 5 feedback examples."""
+        examples = [
+            FeedbackExample(match="same_cve", verdict="false_positive")
+            for _ in range(5)
+        ]
+        req = AnalyzeRequest(
+            finding=Finding(id="f1", source="trivy"),
+            feedback_examples=examples,
+        )
+        assert len(req.feedback_examples) == 5
 
     def test_analyze_request_rejects_extra_field(self):
         """Extra fields are rejected."""

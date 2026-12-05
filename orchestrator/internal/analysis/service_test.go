@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -518,5 +519,301 @@ func TestSeverityRanking(t *testing.T) {
 				t.Errorf("expected rank %d, got %d", tt.rank, rank)
 			}
 		})
+	}
+}
+
+// FakeFeedbackLister for testing
+type FakeFeedbackLister struct {
+	records []FeedbackRecord
+	err     error
+}
+
+func (f *FakeFeedbackLister) ListFeedback(ctx context.Context, repo string, limit int) ([]FeedbackRecord, error) {
+	if f.err != nil {
+		return nil, f.err
+	}
+	if len(f.records) > limit {
+		return f.records[:limit], nil
+	}
+	return f.records, nil
+}
+
+func TestAnalyzeFeedbackSameCVE(t *testing.T) {
+	store := NewFakeAnalysisStore()
+	store.findings["scan-1"] = []model.Finding{
+		{
+			ID:          "finding-1",
+			ScanID:      "scan-1",
+			IsCanonical: true,
+			Severity:    "high",
+			CVE:         "CVE-2024-1234",
+		},
+	}
+
+	client := NewFakeLLMClient()
+	builder := &FakeContextBuilder{}
+	service := NewService(store, builder, client, 4, 100, "medium", 30*time.Second)
+
+	lister := &FakeFeedbackLister{
+		records: []FeedbackRecord{
+			{CVE: "CVE-2024-1234", CWE: "CWE-89", FileHint: "app.py", Note: "false positive in test", Verdict: "false_positive"},
+			{CVE: "CVE-2024-5678", CWE: "CWE-123", FileHint: "util.py", Note: "confirmed", Verdict: "confirmed"},
+		},
+	}
+	service.SetFeedbackLister(lister, "test-repo")
+
+	summary, err := service.AnalyzeScan(context.Background(), "scan-1", Options{})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if summary.AnalyzedOK != 1 {
+		t.Errorf("expected 1 analyzed ok, got %d", summary.AnalyzedOK)
+	}
+
+	if len(client.requests) != 1 {
+		t.Fatalf("expected 1 request, got %d", len(client.requests))
+	}
+
+	req := client.requests[0]
+	if len(req.FeedbackExamples) != 1 {
+		t.Errorf("expected 1 feedback example (same CVE), got %d", len(req.FeedbackExamples))
+	}
+	if len(req.FeedbackExamples) > 0 && req.FeedbackExamples[0].Match != "same_cve" {
+		t.Errorf("expected match 'same_cve', got '%s'", req.FeedbackExamples[0].Match)
+	}
+}
+
+func TestAnalyzeFeedbackSameCWE(t *testing.T) {
+	store := NewFakeAnalysisStore()
+	store.findings["scan-1"] = []model.Finding{
+		{
+			ID:          "finding-1",
+			ScanID:      "scan-1",
+			IsCanonical: true,
+			Severity:    "high",
+			CWE:         "CWE-89",
+		},
+	}
+
+	client := NewFakeLLMClient()
+	builder := &FakeContextBuilder{}
+	service := NewService(store, builder, client, 4, 100, "medium", 30*time.Second)
+
+	lister := &FakeFeedbackLister{
+		records: []FeedbackRecord{
+			{CVE: "CVE-2024-5678", CWE: "CWE-89", FileHint: "app.py", Note: "confirmed", Verdict: "confirmed"},
+		},
+	}
+	service.SetFeedbackLister(lister, "test-repo")
+
+	_, err := service.AnalyzeScan(context.Background(), "scan-1", Options{})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if len(client.requests) != 1 {
+		t.Fatalf("expected 1 request, got %d", len(client.requests))
+	}
+
+	req := client.requests[0]
+	if len(req.FeedbackExamples) != 1 {
+		t.Errorf("expected 1 feedback example (same CWE), got %d", len(req.FeedbackExamples))
+	}
+	if len(req.FeedbackExamples) > 0 && req.FeedbackExamples[0].Match != "same_weakness" {
+		t.Errorf("expected match 'same_weakness', got '%s'", req.FeedbackExamples[0].Match)
+	}
+}
+
+func TestAnalyzeFeedbackCapped(t *testing.T) {
+	store := NewFakeAnalysisStore()
+	store.findings["scan-1"] = []model.Finding{
+		{
+			ID:          "finding-1",
+			ScanID:      "scan-1",
+			IsCanonical: true,
+			Severity:    "high",
+			CVE:         "CVE-2024-1234",
+			CWE:         "CWE-89",
+		},
+	}
+
+	client := NewFakeLLMClient()
+	builder := &FakeContextBuilder{}
+	service := NewService(store, builder, client, 4, 100, "medium", 30*time.Second)
+
+	lister := &FakeFeedbackLister{
+		records: []FeedbackRecord{
+			{CVE: "CVE-2024-1234", CWE: "CWE-89", Note: "cve1", Verdict: "false_positive"},
+			{CVE: "CVE-2024-1234", CWE: "CWE-89", Note: "cve2", Verdict: "confirmed"},
+			{CVE: "", CWE: "CWE-89", Note: "cwe1", Verdict: "confirmed"},
+			{CVE: "", CWE: "CWE-89", Note: "cwe2", Verdict: "false_positive"},
+		},
+	}
+	service.SetFeedbackLister(lister, "test-repo")
+
+	_, err := service.AnalyzeScan(context.Background(), "scan-1", Options{})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	req := client.requests[0]
+	if len(req.FeedbackExamples) != 3 {
+		t.Errorf("expected exactly 3 feedback examples (capped), got %d", len(req.FeedbackExamples))
+	}
+	for i := 0; i < len(req.FeedbackExamples) && i < 2; i++ {
+		if req.FeedbackExamples[i].Match != "same_cve" {
+			t.Errorf("example %d should be same_cve, got %s", i, req.FeedbackExamples[i].Match)
+		}
+	}
+	if len(req.FeedbackExamples) == 3 && req.FeedbackExamples[2].Match != "same_weakness" {
+		t.Errorf("example 3 should be same_weakness, got %s", req.FeedbackExamples[2].Match)
+	}
+}
+
+func TestAnalyzeFeedbackNil(t *testing.T) {
+	store := NewFakeAnalysisStore()
+	store.findings["scan-1"] = []model.Finding{
+		{
+			ID:          "finding-1",
+			ScanID:      "scan-1",
+			IsCanonical: true,
+			Severity:    "high",
+			CVE:         "CVE-2024-1234",
+		},
+	}
+
+	client := NewFakeLLMClient()
+	builder := &FakeContextBuilder{}
+	service := NewService(store, builder, client, 4, 100, "medium", 30*time.Second)
+	// No feedback lister set
+
+	_, err := service.AnalyzeScan(context.Background(), "scan-1", Options{})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	req := client.requests[0]
+	if req.FeedbackExamples != nil && len(req.FeedbackExamples) > 0 {
+		t.Errorf("expected no feedback examples when lister is nil, got %d", len(req.FeedbackExamples))
+	}
+}
+
+func TestAnalyzeFeedbackError(t *testing.T) {
+	store := NewFakeAnalysisStore()
+	store.findings["scan-1"] = []model.Finding{
+		{
+			ID:          "finding-1",
+			ScanID:      "scan-1",
+			IsCanonical: true,
+			Severity:    "high",
+		},
+	}
+
+	client := NewFakeLLMClient()
+	builder := &FakeContextBuilder{}
+	service := NewService(store, builder, client, 4, 100, "medium", 30*time.Second)
+
+	lister := &FakeFeedbackLister{err: fmt.Errorf("database error")}
+	service.SetFeedbackLister(lister, "test-repo")
+
+	summary, err := service.AnalyzeScan(context.Background(), "scan-1", Options{})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	// Should not fail, should analyze without feedback
+	if summary.AnalyzedOK != 1 {
+		t.Errorf("expected 1 analyzed ok despite lister error, got %d", summary.AnalyzedOK)
+	}
+
+	req := client.requests[0]
+	if req.FeedbackExamples != nil && len(req.FeedbackExamples) > 0 {
+		t.Errorf("expected no feedback on lister error, got %d", len(req.FeedbackExamples))
+	}
+}
+
+func TestAnalyzeFeedbackSanitization(t *testing.T) {
+	store := NewFakeAnalysisStore()
+	store.findings["scan-1"] = []model.Finding{
+		{
+			ID:          "finding-1",
+			ScanID:      "scan-1",
+			IsCanonical: true,
+			Severity:    "high",
+			CVE:         "CVE-2024-1234",
+		},
+	}
+
+	client := NewFakeLLMClient()
+	builder := &FakeContextBuilder{}
+	service := NewService(store, builder, client, 4, 100, "medium", 30*time.Second)
+
+	secret := strings.Join([]string{"AKIA", "ABCDEFGHIJKLMNOP"}, "")
+	longNote := "AWS key: " + secret + "\nline two" + strings.Repeat("x", 400)
+	lister := &FakeFeedbackLister{
+		records: []FeedbackRecord{
+			{CVE: "CVE-2024-1234", CWE: "CWE-89", FileHint: "app.py:line 100", Note: longNote, Verdict: "false_positive"},
+		},
+	}
+	service.SetFeedbackLister(lister, "test-repo")
+
+	_, err := service.AnalyzeScan(context.Background(), "scan-1", Options{})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	req := client.requests[0]
+	if len(req.FeedbackExamples) != 1 {
+		t.Fatalf("expected 1 feedback example, got %d", len(req.FeedbackExamples))
+	}
+
+	ex := req.FeedbackExamples[0]
+	if ex.Note != nil && len(*ex.Note) > 300 {
+		t.Errorf("note exceeded 300 chars: %d", len(*ex.Note))
+	}
+	if ex.FileHint != nil && len(*ex.FileHint) > 60 {
+		t.Errorf("file_hint exceeded 60 chars: %d", len(*ex.FileHint))
+	}
+	if ex.Note != nil && strings.Contains(*ex.Note, "\n") {
+		t.Error("note should not contain newlines")
+	}
+	if ex.Note != nil && strings.Contains(*ex.Note, secret) {
+		t.Error("note should redact the secret")
+	}
+}
+
+func TestAnalyzeFeedbackNoMatch(t *testing.T) {
+	store := NewFakeAnalysisStore()
+	store.findings["scan-1"] = []model.Finding{
+		{
+			ID:          "finding-1",
+			ScanID:      "scan-1",
+			IsCanonical: true,
+			Severity:    "high",
+			CVE:         "CVE-2024-9999",
+			CWE:         "CWE-9999",
+		},
+	}
+
+	client := NewFakeLLMClient()
+	builder := &FakeContextBuilder{}
+	service := NewService(store, builder, client, 4, 100, "medium", 30*time.Second)
+
+	lister := &FakeFeedbackLister{
+		records: []FeedbackRecord{
+			{CVE: "CVE-2024-1234", CWE: "CWE-89", Note: "unrelated", Verdict: "false_positive"},
+		},
+	}
+	service.SetFeedbackLister(lister, "test-repo")
+
+	_, err := service.AnalyzeScan(context.Background(), "scan-1", Options{})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	req := client.requests[0]
+	if req.FeedbackExamples != nil && len(req.FeedbackExamples) > 0 {
+		t.Errorf("expected no feedback examples (no match), got %d", len(req.FeedbackExamples))
 	}
 }

@@ -224,3 +224,37 @@ func computeFingerprint(finding interface{}) string {
 	// For now, return a dummy value that tests can override.
 	return "0000000000000000"
 }
+
+// Route dispatches /api/v1/feedback requests to the matching handler.
+func (fh *FeedbackHandler) Route(w http.ResponseWriter, r *http.Request) {
+	rest := strings.Trim(strings.TrimPrefix(r.URL.Path, "/api/v1/feedback"), "/")
+
+	switch {
+	case rest == "":
+		switch r.Method {
+		case http.MethodGet:
+			fh.HandleListFeedback(w, r)
+		case http.MethodPost:
+			fh.HandleRecordFeedback(w, r)
+		default:
+			w.Header().Set("Allow", "GET, POST")
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		}
+	case rest == "sync":
+		if r.Method != http.MethodPost {
+			w.Header().Set("Allow", "POST")
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		fh.HandleSyncFeedback(w, r)
+	case !strings.Contains(rest, "/"):
+		if r.Method != http.MethodDelete {
+			w.Header().Set("Allow", "DELETE")
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		fh.HandleDeleteFeedback(w, r, rest)
+	default:
+		http.NotFound(w, r)
+	}
+}
