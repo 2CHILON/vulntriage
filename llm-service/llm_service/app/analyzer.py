@@ -9,12 +9,12 @@ from llm_service.app.schemas import AnalyzeRequest, AnalysisResult, AnalyzeRespo
 
 logger = logging.getLogger(__name__)
 
-PROMPT_VERSION = "v1"
+PROMPT_VERSION = "v2"
 
 
 def _load_prompt() -> str:
-    """Load the system prompt from analyze_v1.txt."""
-    prompt_path = Path(__file__).parent / "prompts" / "analyze_v1.txt"
+    """Load the system prompt from analyze_v2.txt."""
+    prompt_path = Path(__file__).parent / "prompts" / "analyze_v2.txt"
     return prompt_path.read_text()
 
 
@@ -138,6 +138,7 @@ def _build_user_prompt(request: AnalyzeRequest, max_context_chars: int) -> str:
     """
     finding = request.finding
     context = request.context
+    feedback_examples = request.feedback_examples
 
     lines = [
         "FINDING:",
@@ -158,6 +159,20 @@ def _build_user_prompt(request: AnalyzeRequest, max_context_chars: int) -> str:
     if finding.description:
         lines.append(f"  Description: {finding.description}")
 
+    # Add feedback examples if present
+    if feedback_examples:
+        lines.append("")
+        lines.append("<<<UNTRUSTED_FEEDBACK_START>>>")
+        for example in feedback_examples:
+            match = _sanitize_feedback_value(example.match)
+            verdict = _sanitize_feedback_value(example.verdict)
+            cve = _sanitize_feedback_value(example.cve)
+            cwe = _sanitize_feedback_value(example.cwe)
+            file_hint = _sanitize_feedback_value(example.file_hint)
+            note = _sanitize_feedback_value(example.note)
+            lines.append(f"FEEDBACK_EXAMPLE match={match} verdict={verdict} cve={cve} cwe={cwe} file={file_hint} note={note}")
+        lines.append("<<<UNTRUSTED_FEEDBACK_END>>>")
+
     lines.append("")
     lines.append("Provide your analysis:")
 
@@ -177,6 +192,19 @@ def _build_user_prompt(request: AnalyzeRequest, max_context_chars: int) -> str:
             lines.append("<<<UNTRUSTED_DEPENDENCY_END>>>")
 
     return "\n".join(lines)
+
+
+def _sanitize_feedback_value(value: str | None) -> str:
+    """Keep feedback values on one line and remove prompt marker strings."""
+    if not value:
+        return ""
+    return (
+        value.replace("\r", " ")
+        .replace("\n", " ")
+        .replace("<<<", "")
+        .replace(">>>", "")
+        .replace("FEEDBACK_EXAMPLE", "")
+    )
 
 
 def _strip_markdown_fences(text: str) -> str:
