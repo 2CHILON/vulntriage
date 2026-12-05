@@ -585,3 +585,151 @@ func marshalJSON(v interface{}) ([]byte, error) {
 func unmarshalJSON(data []byte, v interface{}) error {
 	return json.Unmarshal(data, v)
 }
+
+// UpsertFeedback stores or updates a feedback record.
+// If a manual record exists for the same fingerprint, it is not overwritten by a github_label record.
+func (s *Store) UpsertFeedback(ctx context.Context, record interface{}) error {
+	fr, ok := record.(*FeedbackRecord)
+	if !ok {
+		return fmt.Errorf("invalid feedback record type")
+	}
+
+	// Check if a manual record already exists
+	query := `
+		SELECT source FROM finding_feedback
+		WHERE repo = $1 AND fingerprint = $2
+	`
+	var existingSource string
+	err := s.pool.QueryRow(ctx, query, fr.Repo, fr.Fingerprint).Scan(&existingSource)
+	if err == nil && existingSource == "manual" && fr.Source == "github_label" {
+		// Don't overwrite manual records with github_label
+		return nil
+	}
+	if err != nil && err.Error() != "no rows in result set" {
+		return fmt.Errorf("error checking existing feedback: %w", err)
+	}
+
+	upsertQuery := `
+		INSERT INTO finding_feedback (repo, fingerprint, verdict, source, issue_number, cve, cwe, file_hint, priority_hint, note, created_at, updated_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+		ON CONFLICT (repo, fingerprint) DO UPDATE SET
+			verdict = EXCLUDED.verdict,
+			source = EXCLUDED.source,
+			issue_number = EXCLUDED.issue_number,
+			cve = EXCLUDED.cve,
+			cwe = EXCLUDED.cwe,
+			file_hint = EXCLUDED.file_hint,
+			priority_hint = EXCLUDED.priority_hint,
+			note = EXCLUDED.note,
+			updated_at = now()
+	`
+	_, err = s.pool.Exec(ctx, upsertQuery,
+		fr.Repo, fr.Fingerprint, fr.Verdict, fr.Source, fr.IssueNumber,
+		fr.CVE, fr.CWE, fr.FileHint, fr.PriorityHint, fr.Note,
+		time.Now().UTC(), time.Now().UTC(),
+	)
+	return err
+}
+
+// GetFeedback retrieves a feedback record by repo and fingerprint.
+func (s *Store) GetFeedback(ctx context.Context, repo, fingerprint string) (interface{}, error) {
+	query := `
+		SELECT repo, fingerprint, verdict, source, issue_number, cve, cwe, file_hint, priority_hint, note, created_at, updated_at
+		FROM finding_feedback
+		WHERE repo = $1 AND fingerprint = $2
+	`
+	var record FeedbackRecord
+	err := s.pool.QueryRow(ctx, query, repo, fingerprint).Scan(
+		&record.Repo, &record.Fingerprint, &record.Verdict, &record.Source, &record.IssueNumber,
+		&record.CVE, &record.CWE, &record.FileHint, &record.PriorityHint, &record.Note,
+		&record.CreatedAt, &record.UpdatedAt,
+	)
+	if err != nil {
+		if err.Error() == "no rows in result set" {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("failed to query feedback: %w", err)
+	}
+	return &record, nil
+}
+
+// ListFeedback retrieves feedback records for a repo, newest first, up to limit.
+func (s *Store) ListFeedback(ctx context.Context, repo string, limit int) (interface{}, error) {
+	if limit <= 0 || limit > 500 {
+		limit = 100
+	}
+	query := `
+		SELECT repo, fingerprint, verdict, source, issue_number, cve, cwe, file_hint, priority_hint, note, created_at, updated_at
+		FROM finding_feedback
+		WHERE repo = $1
+		ORDER BY updated_at DESC
+		LIMIT $2
+	`
+	rows, err := s.pool.Query(ctx, query, repo, limit)
+	if err != nil {
+		return nil, fmt.Errorf("failed to query feedback: %w", err)
+	}
+	defer rows.Close()
+
+	var records []*FeedbackRecord
+	for rows.Next() {
+		var record FeedbackRecord
+		if err := rows.Scan(
+			&record.Repo, &record.Fingerprint, &record.Verdict, &record.Source, &record.IssueNumber,
+			&record.CVE, &record.CWE, &record.FileHint, &record.PriorityHint, &record.Note,
+			&record.CreatedAt, &record.UpdatedAt,
+		); err != nil {
+			return nil, fmt.Errorf("failed to scan feedback row: %w", err)
+		}
+		records = append(records, &record)
+	}
+
+	return records, rows.Err()
+}
+
+// DeleteManualFeedback removes a manual feedback record.
+func (s *Store) DeleteManualFeedback(ctx context.Context, repo, fingerprint string) error {
+	query := `
+		DELETE FROM finding_feedback
+		WHERE repo = $1 AND fingerprint = $2 AND source = 'manual'
+	`
+	_, err := s.pool.Exec(ctx, query, repo, fingerprint)
+	return err
+}
+
+// DeleteGithubFeedbackNotIn removes all github_label feedback records for a repo
+// whose fingerprint is not in the provided list.
+func (s *Store) DeleteGithubFeedbackNotIn(ctx context.Context, repo string, fingerprints []string) error {
+	if len(fingerprints) == 0 {
+		// Delete all github_label feedback for this repo
+		query := `
+			DELETE FROM finding_feedback
+			WHERE repo = $1 AND source = 'github_label'
+		`
+		_, err := s.pool.Exec(ctx, query, repo)
+		return err
+	}
+
+	query := `
+		DELETE FROM finding_feedback
+		WHERE repo = $1 AND source = 'github_label' AND fingerprint NOT IN (SELECT * FROM UNNEST($2::TEXT[]))
+	`
+	_, err := s.pool.Exec(ctx, query, repo, fingerprints)
+	return err
+}
+
+// FeedbackRecord represents a stored feedback record.
+type FeedbackRecord struct {
+	Repo         string
+	Fingerprint  string
+	Verdict      string
+	Source       string
+	IssueNumber  int
+	CVE          string
+	CWE          string
+	FileHint     string
+	PriorityHint string
+	Note         string
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
+}
