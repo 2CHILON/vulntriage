@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"log"
 	"net/http"
 	"os"
@@ -118,6 +119,11 @@ func main() {
 		analysisTimeout,
 	)
 
+	// Wire feedback lister (repo name from env or default)
+	repo := os.Getenv("GITHUB_REPO")
+	feedbackAdapter := &storeToFeedbackListerAdapter{store: storeInstance}
+	analysisService.SetFeedbackLister(feedbackAdapter, repo)
+
 	// Set up scoring service
 	weights := scoring.LoadWeights(os.Getenv)
 	exposureConfig := scoring.LoadExposureConfig(os.Getenv)
@@ -181,4 +187,34 @@ type builderReachabilityAdapter struct {
 
 func (a *builderReachabilityAdapter) ReachabilityFor(f model.Finding) (kind string, status string) {
 	return a.builder.ReachabilityFor(f)
+}
+
+// storeToFeedbackListerAdapter adapts Store to FeedbackLister interface.
+type storeToFeedbackListerAdapter struct {
+	store *store.Store
+}
+
+func (a *storeToFeedbackListerAdapter) ListFeedback(ctx context.Context, repo string, limit int) ([]analysis.FeedbackRecord, error) {
+	raw, err := a.store.ListFeedback(ctx, repo, limit)
+	if err != nil {
+		return nil, err
+	}
+	feedback, ok := raw.([]*store.FeedbackRecord)
+	if !ok {
+		return nil, fmt.Errorf("unexpected feedback record type")
+	}
+	records := make([]analysis.FeedbackRecord, 0, len(feedback))
+	for _, record := range feedback {
+		if record == nil {
+			continue
+		}
+		records = append(records, analysis.FeedbackRecord{
+			CVE:      record.CVE,
+			CWE:      record.CWE,
+			FileHint: record.FileHint,
+			Note:     record.Note,
+			Verdict:  record.Verdict,
+		})
+	}
+	return records, nil
 }
