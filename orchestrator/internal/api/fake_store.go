@@ -5,6 +5,7 @@ import (
 	"sync"
 
 	"github.com/2CHILON/vulntriage/orchestrator/internal/analysis"
+	"github.com/2CHILON/vulntriage/orchestrator/internal/feedback"
 	"github.com/2CHILON/vulntriage/orchestrator/internal/model"
 	"github.com/2CHILON/vulntriage/orchestrator/internal/scoring"
 )
@@ -17,6 +18,7 @@ type FakeStore struct {
 	seenIDs  map[string]bool                  // finding ID -> exists (for ON CONFLICT DO NOTHING)
 	analyses map[string]*analysis.Analysis    // findingID -> analysis
 	scores   map[string][]scoring.StoredScore // scanID -> scores
+	feedback map[string]interface{}           // repo#fingerprint -> *feedback.Record
 }
 
 // NewFakeStore creates a new FakeStore.
@@ -27,6 +29,7 @@ func NewFakeStore() *FakeStore {
 		seenIDs:  make(map[string]bool),
 		analyses: make(map[string]*analysis.Analysis),
 		scores:   make(map[string][]scoring.StoredScore),
+		feedback: make(map[string]interface{}),
 	}
 }
 
@@ -223,16 +226,96 @@ func (fs *FakeStore) GetIssueLink(ctx context.Context, repo, fingerprint string)
 	return nil, nil
 }
 
-// IssueLink represents a stored GitHub issue link.
-type IssueLink struct {
-	Repo         string
-	Fingerprint  string
-	IssueNumber  int
-	IssueURL     string
-	State        string
-	BodyHash     string
-	LastScore    int
-	LastPriority string
-	CreatedAt    interface{}
-	UpdatedAt    interface{}
+// UpsertFeedback stores or updates a feedback record.
+func (fs *FakeStore) UpsertFeedback(ctx context.Context, record interface{}) error {
+	fs.mu.Lock()
+	defer fs.mu.Unlock()
+
+	fr, ok := record.(*feedback.Record)
+	if !ok {
+		return nil // Ignore in mock
+	}
+
+	key := fr.Repo + "#" + fr.Fingerprint
+
+	// Check if a manual record exists
+	if existing, ok := fs.feedback[key]; ok {
+		if existingRec, ok := existing.(*feedback.Record); ok {
+			if existingRec.Source == feedback.SourceManual && fr.Source == feedback.SourceGitHubLabel {
+				// Don't overwrite manual records with github_label
+				return nil
+			}
+		}
+	}
+
+	fs.feedback[key] = fr
+	return nil
+}
+
+// GetFeedback retrieves a feedback record.
+func (fs *FakeStore) GetFeedback(ctx context.Context, repo, fingerprint string) (interface{}, error) {
+	fs.mu.Lock()
+	defer fs.mu.Unlock()
+
+	key := repo + "#" + fingerprint
+	if record, ok := fs.feedback[key]; ok {
+		return record, nil
+	}
+	return nil, nil
+}
+
+// ListFeedback retrieves all feedback records for a repo.
+func (fs *FakeStore) ListFeedback(ctx context.Context, repo string, limit int) (interface{}, error) {
+	fs.mu.Lock()
+	defer fs.mu.Unlock()
+
+	var records []*feedback.Record
+	for _, val := range fs.feedback {
+		if fr, ok := val.(*feedback.Record); ok && fr.Repo == repo {
+			records = append(records, fr)
+			if len(records) >= limit {
+				break
+			}
+		}
+	}
+	return records, nil
+}
+
+// DeleteManualFeedback removes a manual feedback record.
+func (fs *FakeStore) DeleteManualFeedback(ctx context.Context, repo, fingerprint string) error {
+	fs.mu.Lock()
+	defer fs.mu.Unlock()
+
+	key := repo + "#" + fingerprint
+	if record, ok := fs.feedback[key]; ok {
+		if fr, ok := record.(*feedback.Record); ok && fr.Source == feedback.SourceManual {
+			delete(fs.feedback, key)
+		}
+	}
+	return nil
+}
+
+// DeleteGithubFeedbackNotIn removes all github_label feedback records not in the list.
+func (fs *FakeStore) DeleteGithubFeedbackNotIn(ctx context.Context, repo string, fingerprints []string) error {
+	fs.mu.Lock()
+	defer fs.mu.Unlock()
+
+	keep := make(map[string]bool)
+	for _, fp := range fingerprints {
+		keep[fp] = true
+	}
+
+	toDelete := []string{}
+	for key, val := range fs.feedback {
+		if fr, ok := val.(*feedback.Record); ok && fr.Repo == repo && fr.Source == feedback.SourceGitHubLabel {
+			if !keep[fr.Fingerprint] {
+				toDelete = append(toDelete, key)
+			}
+		}
+	}
+
+	for _, key := range toDelete {
+		delete(fs.feedback, key)
+	}
+	return nil
 }
