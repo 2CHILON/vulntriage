@@ -47,7 +47,7 @@ class TestAPI:
         assert body["status"] in ["ok", "analysis_failed"]
         assert body["finding_id"] == "f1"
         assert body["provider"] == "mock"
-        assert body["prompt_version"] == "v1"
+        assert body["prompt_version"] == "v2"
 
         if body["status"] == "ok":
             assert body["result"]["exploitable"] in [True, False]
