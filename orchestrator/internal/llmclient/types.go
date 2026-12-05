@@ -18,10 +18,21 @@ type ContextInput struct {
 	DependencyUsage *string `json:"dependency_usage,omitempty"`
 }
 
+// FeedbackExample represents a past reviewer verdict on a similar finding.
+type FeedbackExample struct {
+	Match    string  `json:"match"`
+	Verdict  string  `json:"verdict"`
+	CVE      *string `json:"cve,omitempty"`
+	CWE      *string `json:"cwe,omitempty"`
+	FileHint *string `json:"file_hint,omitempty"`
+	Note     *string `json:"note,omitempty"`
+}
+
 // AnalyzeRequest is the request to the LLM service.
 type AnalyzeRequest struct {
-	Finding Finding       `json:"finding"`
-	Context *ContextInput `json:"context,omitempty"`
+	Finding          Finding           `json:"finding"`
+	Context          *ContextInput     `json:"context,omitempty"`
+	FeedbackExamples []FeedbackExample `json:"feedback_examples,omitempty"`
 }
 
 // AnalysisResult represents the LLM analysis result.
