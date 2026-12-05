@@ -436,9 +436,21 @@ func TestAnalyzeRequestJSON(t *testing.T) {
 		t.Fatalf("failed to unmarshal request: %v", err)
 	}
 
-	// Verify only allowed keys are present (no extras like foo, bar, etc.)
+	// Verify only allowed request keys are present (no extras like foo, bar, etc.)
 	if payload.Finding.ID != "finding-123" || payload.Finding.Source != "semgrep" {
 		t.Error("request fields incorrect")
+	}
+	var requestKeys map[string]json.RawMessage
+	if err := json.Unmarshal(capturedBody, &requestKeys); err != nil {
+		t.Fatalf("failed to inspect request keys: %v", err)
+	}
+	for key := range requestKeys {
+		if key != "finding" && key != "context" && key != "feedback_examples" {
+			t.Errorf("unexpected request key %q", key)
+		}
+	}
+	if _, ok := requestKeys["feedback_examples"]; ok {
+		t.Error("feedback_examples should be omitted when there are no examples")
 	}
 }
 
