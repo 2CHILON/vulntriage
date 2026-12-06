@@ -1,10 +1,10 @@
 package api
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"os"
 	"strconv"
@@ -193,12 +193,12 @@ func (fh *FeedbackHandler) HandleSyncFeedback(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	// Extend write deadline for this operation.
+	// Extend the HTTP write deadline for this slow request (the server default is 10s).
 	if fh.writeDeadlineExt > 0 {
-		deadline := time.Now().Add(fh.writeDeadlineExt)
-		ctx, cancel := context.WithDeadline(r.Context(), deadline)
-		defer cancel()
-		r = r.WithContext(ctx)
+		ctrl := http.NewResponseController(w)
+		if err := ctrl.SetWriteDeadline(time.Now().Add(fh.writeDeadlineExt)); err != nil {
+			log.Printf("warning: failed to extend write deadline: %v (continuing anyway)", err)
+		}
 	}
 
 	// Check if GitHub is configured.
