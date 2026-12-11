@@ -259,22 +259,31 @@ func (s *Service) Sync(ctx context.Context) *SyncResult {
 		seen[fp] = record
 	}
 
-	// Only delete stale records if we completed the read successfully
-	result.Complete = true
-	if result.Complete && len(seen) > 0 {
-		// Build list of fingerprints we should keep
-		toKeep := make([]string, 0, len(seenFingerprints))
-		for fp := range seenFingerprints {
-			toKeep = append(toKeep, fp)
-		}
-		if err := s.store.DeleteGithubFeedbackNotIn(ctx, s.repo, toKeep); err != nil {
-			result.ErrorMsg = fmt.Sprintf("error cleaning up stale feedback: %v", err)
-			result.Complete = false
-			return result
-		}
-		result.Removed = len(seen) - len(seenFingerprints)
+	// The read was complete and error-free: drop GitHub-sourced records whose
+	// label is gone (this includes the case where no labelled issue is left).
+	existingRecords, err := s.store.ListFeedback(ctx, s.repo, 500)
+	if err != nil {
+		result.ErrorMsg = fmt.Sprintf("error reading feedback: %v", err)
+		result.Complete = false
+		return result
 	}
-
+	stale := 0
+	for _, rec := range existingRecords {
+		if rec.Source == SourceGitHubLabel && !seenFingerprints[rec.Fingerprint] {
+			stale++
+		}
+	}
+	toKeep := make([]string, 0, len(seenFingerprints))
+	for fp := range seenFingerprints {
+		toKeep = append(toKeep, fp)
+	}
+	if err := s.store.DeleteGithubFeedbackNotIn(ctx, s.repo, toKeep); err != nil {
+		result.ErrorMsg = fmt.Sprintf("error cleaning up stale feedback: %v", err)
+		result.Complete = false
+		return result
+	}
+	result.Removed = stale
+	result.Complete = true
 	return result
 }
 

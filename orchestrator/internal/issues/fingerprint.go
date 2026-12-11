@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"regexp"
+	"sort"
 	"strings"
 
 	"github.com/2CHILON/vulntriage/orchestrator/internal/model"
@@ -48,4 +49,31 @@ func computeKey(f *model.Finding) string {
 	desc = strings.TrimSpace(desc)
 	hash := sha256.Sum256([]byte(desc))
 	return "desc:" + fmt.Sprintf("%x", hash[:8])
+}
+
+// FingerprintsForFindings returns findingID -> fingerprint for the canonical findings
+// of one scan. Findings sharing the same key and normalized file get ordinals 0, 1, 2...
+// ordered by line, then by ID, so the result does not depend on input order.
+func FingerprintsForFindings(findings []*model.Finding) map[string]string {
+	groups := make(map[string][]*model.Finding)
+	for _, f := range findings {
+		if f == nil {
+			continue
+		}
+		k := computeKey(f) + "|" + normalizePath(f.File)
+		groups[k] = append(groups[k], f)
+	}
+	out := make(map[string]string, len(findings))
+	for _, list := range groups {
+		sort.Slice(list, func(i, j int) bool {
+			if list[i].Line != list[j].Line {
+				return list[i].Line < list[j].Line
+			}
+			return list[i].ID < list[j].ID
+		})
+		for i, f := range list {
+			out[f.ID] = FingerprintWithOrdinal(f, i)
+		}
+	}
+	return out
 }

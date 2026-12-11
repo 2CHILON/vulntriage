@@ -142,7 +142,11 @@ func main() {
 
 	// Create handlers with full dependencies
 	handlers := api.NewHandlerFull(storeInstance, builder, analysisService, scoringService, llmClient, analysisTimeout)
+	feedbackSvc := buildFeedbackService(storeInstance, repo)
+	feedbackHandler := api.NewFeedbackHandler(storeInstance, feedbackSvc, analysisTimeout)
 
+	http.HandleFunc("/api/v1/feedback", feedbackHandler.Route)
+	http.HandleFunc("/api/v1/feedback/", feedbackHandler.Route)
 	http.HandleFunc("/health", handleHealth)
 	http.HandleFunc("/api/v1/scans", handlers.HandleScansRouter)
 	http.HandleFunc("/api/v1/scans/", handlers.HandleScansRouter)

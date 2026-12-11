@@ -77,6 +77,7 @@ type Summary struct {
 	NotAttempted    int
 	StoppedReason   string
 	Results         []FindingResult
+	SkippedFalsePositive int
 }
 
 // Options for IssueScan.
@@ -167,7 +168,7 @@ func (s *Service) IssueScan(ctx context.Context, scanID string, opts Options) (*
 		}
 
 		if repo.Private == false {
-			return summary, fmt.Errorf("repository is public; set GITHUB_ALLOW_PUBLIC=true to proceed")
+			return summary, fmt.Errorf("repository is public; VulnTriage only writes issues to private repositories")
 		}
 	}
 
@@ -206,11 +207,19 @@ func (s *Service) IssueScan(ctx context.Context, scanID string, opts Options) (*
 		}
 	}
 
+	// Fingerprints cover ALL canonical findings of the scan, ordered by line, so they
+	// do not depend on the score filter or the ranking order.
+	allCanonical := make([]*model.Finding, 0, len(scores))
+	for _, sc := range scores {
+		if f, err := s.store.GetFinding(ctx, sc.FindingID); err == nil && f != nil {
+			allCanonical = append(allCanonical, f)
+		}
+	}
+	fpByFinding := FingerprintsForFindings(allCanonical)
+
 	// Process findings in rank order
 	issueCount := 0
-	ordinalMap := make(map[string]int)
-	currentKey := ""
-	currentFile := ""
+
 
 	for _, sf := range ranked {
 		// Check MaxIssues limit
@@ -230,18 +239,21 @@ func (s *Service) IssueScan(ctx context.Context, scanID string, opts Options) (*
 			continue
 		}
 
-		// Assign ordinal
-		key := getKeyForFinding(finding)
-		if key != currentKey || finding.File != currentFile {
-			currentKey = key
-			currentFile = finding.File
-			ordinalMap[key+"|"+finding.File] = 0
-		} else {
-			ordinalMap[key+"|"+finding.File]++
+		fp, found := fpByFinding[finding.ID]
+		if !found {
+			fp = FingerprintWithOrdinal(finding, 0)
 		}
-		ordinal := ordinalMap[key+"|"+finding.File]
 
-		fp := FingerprintWithOrdinal(finding, ordinal)
+		// A reviewer marked this finding a false positive: do not create or update an issue.
+		if s.feedbackVerdict(ctx, fp) == "false_positive" {
+			summary.SkippedFalsePositive++
+			summary.Results = append(summary.Results, FindingResult{
+				FindingID:   sf.FindingID,
+				Fingerprint: fp,
+				Action:      "skipped_false_positive",
+			})
+			continue
+		}
 
 		// Get group members
 		var groupMembers []model.Finding
@@ -496,4 +508,31 @@ func toBreakdown(v interface{}) (*scoring.Breakdown, error) {
 		return nil, err
 	}
 	return &out, nil
+}
+
+// feedbackReader is implemented by the real store. Fakes that lack it simply
+// behave as if no feedback exists.
+type feedbackReader interface {
+	GetFeedback(ctx context.Context, repo, fingerprint string) (interface{}, error)
+}
+
+// feedbackVerdict returns the stored reviewer verdict for a fingerprint, or "".
+func (s *Service) feedbackVerdict(ctx context.Context, fingerprint string) string {
+	fr, ok := s.store.(feedbackReader)
+	if !ok {
+		return ""
+	}
+	raw, err := fr.GetFeedback(ctx, s.repo, fingerprint)
+	if err != nil || raw == nil {
+		return ""
+	}
+	b, err := json.Marshal(raw)
+	if err != nil {
+		return ""
+	}
+	var rec struct{ Verdict string }
+	if json.Unmarshal(b, &rec) != nil {
+		return ""
+	}
+	return rec.Verdict
 }

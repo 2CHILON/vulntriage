@@ -169,7 +169,7 @@ func (h *Handler) HandleIssuesScan(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if strings.Contains(err.Error(), "is public") {
-			http.Error(w, "repository is public; set GITHUB_ALLOW_PUBLIC=true to proceed", http.StatusConflict)
+			http.Error(w, "repository is public; VulnTriage only writes issues to private repositories", http.StatusConflict)
 			return
 		}
 		log.Printf("issues scan failed: %v", err)

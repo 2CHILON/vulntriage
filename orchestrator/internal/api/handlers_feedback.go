@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"os"
 	"strconv"
@@ -13,6 +14,8 @@ import (
 
 	"github.com/2CHILON/vulntriage/orchestrator/internal/dedupe"
 	"github.com/2CHILON/vulntriage/orchestrator/internal/feedback"
+	"github.com/2CHILON/vulntriage/orchestrator/internal/issues"
+	"github.com/2CHILON/vulntriage/orchestrator/internal/model"
 )
 
 // FeedbackHandler wraps feedback service for HTTP handlers.
@@ -93,10 +96,12 @@ func (fh *FeedbackHandler) HandleRecordFeedback(w http.ResponseWriter, r *http.R
 		return
 	}
 
-	// Compute fingerprint using the issues package function.
-	// Import and use the actual fingerprint function.
-	fp := computeFingerprint(finding)
-
+	// The same fingerprint the issue service computes for this finding.
+	fp, fpOK := fh.fingerprintFor(r.Context(), req.ScanID, finding.ID)
+	if !fpOK {
+		http.Error(w, "could not compute fingerprint", http.StatusInternalServerError)
+		return
+	}
 	// Extract hints from canonical finding.
 	cve := finding.CVE
 	cwe := finding.CWE
@@ -193,12 +198,12 @@ func (fh *FeedbackHandler) HandleSyncFeedback(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	// Extend write deadline for this operation.
+	// Extend the HTTP write deadline for this slow request (the server default is 10s).
 	if fh.writeDeadlineExt > 0 {
-		deadline := time.Now().Add(fh.writeDeadlineExt)
-		ctx, cancel := context.WithDeadline(r.Context(), deadline)
-		defer cancel()
-		r = r.WithContext(ctx)
+		ctrl := http.NewResponseController(w)
+		if err := ctrl.SetWriteDeadline(time.Now().Add(fh.writeDeadlineExt)); err != nil {
+			log.Printf("warning: failed to extend write deadline: %v (continuing anyway)", err)
+		}
 	}
 
 	// Check if GitHub is configured.
@@ -257,4 +262,21 @@ func (fh *FeedbackHandler) Route(w http.ResponseWriter, r *http.Request) {
 	default:
 		http.NotFound(w, r)
 	}
+}
+
+// fingerprintFor computes the fingerprint of a canonical finding using every
+// canonical finding of its scan, exactly as the issue service does.
+func (fh *FeedbackHandler) fingerprintFor(ctx context.Context, scanID, findingID string) (string, bool) {
+	all, err := fh.store.ListAllFindingsByScan(ctx, scanID)
+	if err != nil {
+		return "", false
+	}
+	var canonical []*model.Finding
+	for i := range all {
+		if all[i].IsCanonical {
+			canonical = append(canonical, &all[i])
+		}
+	}
+	fp, ok := issues.FingerprintsForFindings(canonical)[findingID]
+	return fp, ok
 }
