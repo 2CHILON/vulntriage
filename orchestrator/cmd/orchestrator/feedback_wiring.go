@@ -97,6 +97,8 @@ func (a *feedbackGitHubAdapter) ListIssues(ctx context.Context, owner, repo stri
 		maxPages = 5
 	}
 
+	// The client drops pull requests, so a short page does not mean "last page".
+	// Only an empty page proves the whole list was read.
 	var out []*feedback.GitHubIssue
 	for page := 1; page <= maxPages; page++ {
 		if err := ctx.Err(); err != nil {
@@ -105,6 +107,9 @@ func (a *feedbackGitHubAdapter) ListIssues(ctx context.Context, owner, repo stri
 		items, err := a.client.ListIssues(owner+"/"+repo, label, "all", page, perPage)
 		if err != nil {
 			return nil, err
+		}
+		if len(items) == 0 {
+			return out, nil // complete
 		}
 		for _, it := range items {
 			gi := &feedback.GitHubIssue{
@@ -118,9 +123,6 @@ func (a *feedbackGitHubAdapter) ListIssues(ctx context.Context, owner, repo stri
 				gi.Labels = append(gi.Labels, &feedback.GitHubLabel{Name: l.Name})
 			}
 			out = append(out, gi)
-		}
-		if len(items) < perPage {
-			return out, nil // last page: the read is complete
 		}
 	}
 	return nil, errors.New("issue list truncated at the page limit")
